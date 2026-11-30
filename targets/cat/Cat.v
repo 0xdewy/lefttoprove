@@ -102,37 +102,28 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
+(* root's witness store from Root.v, extended with cat's functions at 8 and
+   9 and a stand-in for root_host.fail at 10. *)
 Definition witness_cat_inst :=
-  Build_moduleinst [read_type; write_type; start_type] [2%N; 3%N; 6%N; 4%N; 5%N]
+  Build_moduleinst [read_type; write_type; start_type] [4%N; 5%N; 10%N; 8%N; 9%N]
     [] [] [] [] [] [].
 
 Definition witness_cat_store : store_record :=
-  Build_store_record
-    [FC_func_native read_type witness_inst read_code;
-     FC_func_native write_type witness_inst write_code;
-     FC_func_native read_type witness_inst read_code;
-     FC_func_native write_type witness_inst write_code;
-     FC_func_native read_type witness_cat_inst copy_code;
+  witness_store_with
+    [FC_func_native read_type witness_cat_inst copy_code;
      FC_func_native start_type witness_cat_inst start_code;
-     FC_func_native start_type witness_cat_inst start_code] [] [] [] [] [].
+     FC_func_native start_type witness_cat_inst start_code].
 
 Lemma cat_is_linkable : cat_linkable root_module cat_module.
 Proof.
-  exists witness_cat_store, witness_inst, witness_cat_inst, 0%N, 1%N, 2%N, 3%N, 4%N.
+  destruct witness_exports as [Hread [Hwrite _]].
+  exists witness_cat_store, witness_inst, witness_cat_inst, 0%N, 1%N, 4%N, 5%N, 8%N.
   split.
-  - split; [reflexivity |].
-    exists [0%N; 1%N], [2%N; 3%N]. split; [reflexivity |]. split.
-    + apply Forall2_cons;
-        [split; [eexists; reflexivity | intros _; split; intro Hname;
-          [reflexivity | vm_compute in Hname; discriminate]] |].
-      apply Forall2_cons;
-        [split; [eexists; reflexivity | intros _; split; intro Hname;
-          [vm_compute in Hname; discriminate | reflexivity]] | apply Forall2_nil].
-    + apply Forall2_cons; [eexists; split; reflexivity |].
-      apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
-  - split; [| split; [| split]].
+  - eapply linked_weaken; [| apply witness_linked].
+    intros module_name import_name address [Hrw _]. exact Hrw.
+  - split; [| split; [exact Hread | split; [exact Hwrite |]]].
     + split; [reflexivity |].
-      exists [2%N; 3%N; 6%N], [4%N; 5%N]. split; [reflexivity |]. split.
+      exists [4%N; 5%N; 10%N], [8%N; 9%N]. split; [reflexivity |]. split.
       * apply Forall2_cons;
           [split; [eexists; reflexivity | intros _; split; intro Hname;
             [reflexivity | vm_compute in Hname; discriminate]] |].
@@ -144,8 +135,6 @@ Proof.
         apply Forall2_nil.
       * apply Forall2_cons; [eexists; split; reflexivity |].
         apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
-    + exists 2%N. split; [left; reflexivity | reflexivity].
-    + exists 3%N. split; [right; left; reflexivity | reflexivity].
     + exists 3%N. split; [left; reflexivity | reflexivity].
 Qed.
 
