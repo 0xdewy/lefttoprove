@@ -1,0 +1,31 @@
+# Contributing
+
+Start with a task brief in `targets/`. Read the supported invocation, input domain, and host assumptions before choosing a first proof obligation. For [root](targets/root/SPEC.md), the stream operations are a useful starting point.
+
+## What to submit
+
+1. **Scope.** Name the task and describe the property in terms of observable behavior. Include the relevant inputs, outputs, exit status, and host effects. State the preconditions and the behavior outside the scope of the contribution.
+2. **Implementation.** Submit human-readable WAT, the exact Wasm artifact it assembles to or a reproducible way to emit it, and the entry point being verified. For a Wasm-first submission, explain its provenance and how to inspect the relevant code. Pin the assembler, linker, or other tools that determine the output bytes.
+3. **Proof.** Use Rocq source files (`.v`) and pin the version of Rocq and the revision of WasmCert-Rocq when used. Name the theorem a reviewer should inspect and document its transitive logical assumptions. A proof may depend on an explicit host model or a documented upstream assumption. A completed proof cannot depend on admitted obligations or a new axiom that asserts the result under review.
+4. **Evidence.** Include small reproducible fixtures for the Wasm artifact, including edge cases and modeled errors where relevant. For compatibility with a native utility, record the reference implementation, its exact version, and the invocation. Use `LC_ALL=C` when the profile fixes the C locale. Record how to compare results when the contract leaves details such as ordering or diagnostic wording unspecified.
+
+## Connect the proof to the artifact
+
+A reviewer should be able to follow the exact `.wasm` bytes through decoding and selection to the code named in the main theorem.
+
+- State the module, export or function, and the relevant initial memory, imports, and calling convention. If the theorem covers a slice of a binary, identify the slice and explain how it is selected from the artifact.
+- Connect the decoded instructions and locals to the execution theorem in Rocq. If extraction, decoding, validation, linking, or export selection happens outside the theorem, say which parts the reviewer must trust. A Rocq computation using a WasmCert decoder establishes its result on those bytes. The decoder's correspondence to the WebAssembly specification is a separate question.
+- State what the execution theorem proves. A postcondition for normal returns, a guarantee that every admissible execution returns, and a counterexample obtained by evaluating a specific execution are distinct results. Describe which part of the artifact each result covers.
+- For components, identify the inner modules and the linked adapters. Explain how the claim connects to the outer component entry point, or identify the claim as covering the selected core modules.
+
+## Make replay straightforward
+
+Put the implementation, proof, and reproduction instructions beside the task brief. Use a small `verify.sh` written for POSIX `sh`. The script should:
+
+1. Produce or select the exact artifact being checked and fail if the artifact and proof inputs disagree.
+2. Compile the required proof sources with `rocq compile` and record `Print Assumptions` for the main theorem.
+3. Check the compiled theorem and its dependencies with `rocq check`. Use the same load-path mappings as the compilation step.
+
+Use ordinary shell commands and the pinned tools required by the task. Keep installation separate from replay. Document any additional dependency and its purpose. If the command needs special runtime flags, document the `./run` invocation or supply a small task-local run script.
+
+A partial contribution is welcome. In the pull request, list the properties that replay today and the obligations that remain open. Passing fixtures are compatibility evidence. A verified result also needs a checked theorem and a clear connection to its artifact.
