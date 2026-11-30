@@ -125,6 +125,19 @@ Definition counts_stdin (root_m wc_m : module) : Prop :=
                       v_to_e_list [word (fst (counts (stdin (fst q))));
                                    word (snd (counts (stdin (fst q))))]).
 
+(* Non-vacuity. The hypotheses of `counts_stdin` are all about the
+   artifacts, so an artifact that can't be linked, or that doesn't export
+   `count`, would make `counts_stdin` hold trivially. `linkable` rules that
+   out: some store links both modules as `counts_stdin` assumes, with
+   root's read_byte and wc's count exported. *)
+Definition linkable (root_m wc_m : module) : Prop :=
+  exists (s : store_record) (root_inst wc_inst : moduleinst)
+         (adapter_read root_read entry : funcaddr),
+    linked s root_m root_inst (root_imports adapter_read) /\
+    linked s wc_m wc_inst (wc_imports root_read) /\
+    exported root_m root_inst "read_byte" root_read /\
+    exported wc_m wc_inst "count" entry.
+
 End Execution.
 
 (* The accepted statement. root_bytes and wc_bytes are the assembled
@@ -138,4 +151,5 @@ Definition accepted (root_bytes wc_bytes : list Byte.byte) : Prop :=
     run_parse_module wc_bytes = Some wc_m /\
     forall (hfc : host_function_class) (memory : BlockUpdateMemory)
            (runtime : @host hfc memory),
+      @linkable hfc memory root_m wc_m /\
       @counts_stdin hfc memory runtime root_m wc_m.

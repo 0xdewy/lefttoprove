@@ -19,6 +19,7 @@ Theorem artifact_accepted : WcContract.accepted root_bytes wc_bytes.
 - **Linking.** For any instances of root and wc whose function spaces are their imports followed by their own decoded functions, with root's `root_host.read_byte` bound to the host adapter and wc's `root.read_byte` bound to root's export.
 - **Host.** For any host in which each adapter call returns the next stdin byte or `-1` at end of input, and consumes that byte.
 - **Result.** For every stdin shorter than 2^32 bytes, calling `count` returns `counts stdin`, the number of LF bytes and the number of bytes.
+- **Non-vacuity.** Some store links both modules this way, with root exporting `read_byte` and wc exporting `count`. Without this, an artifact with no `count` export, or one that can't be linked, would make the statement hold trivially.
 
 What the statement leaves unconstrained, a proof can't rely on:
 
