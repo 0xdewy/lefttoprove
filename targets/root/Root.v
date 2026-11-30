@@ -1,6 +1,7 @@
 From Stdlib Require Import List NArith Strings.String Relations.Relation_Operators.
 From Wasm Require Import binary_format_parser opsem.
 From RootIO Require Import ArtifactBytes.
+From Specs Require Import RootContract.
 
 Import ListNotations.
 Local Open Scope string_scope.
@@ -97,26 +98,32 @@ Definition linked_export inst name index entry :=
   List.In (Build_exportinst (byte_name name) (EV_func entry)) (inst_exports inst).
 
 Definition read_forwards (m : module) :=
-  forall hs s hs' s' caller inst import entry result,
+  forall caller inst import entry,
     lookup_N (inst_funcs inst) 0%N = Some import ->
     linked_export inst "read_byte" 2%N entry ->
-    lookup_N (s_funcs s) entry =
-      Some (FC_func_native read_type inst (List.nth 0 (mod_funcs m) read_code)) ->
-    reduce_trans (hs, s, Build_frame [] inst, invocation import [])
-                 (hs', s', Build_frame [] inst, [v_to_e (word result)]) ->
-    reduce_trans (hs, s, caller, invocation entry [])
-                 (hs', s', caller, [v_to_e (word result)]).
+    RootContract.forwards
+      (fun q (_ : unit) q' result =>
+        reduce_trans (fst q, snd q, caller, invocation entry [])
+                     (fst q', snd q', caller, [v_to_e (word result)]))
+      (fun q _ q' result =>
+        lookup_N (s_funcs (snd q)) entry =
+          Some (FC_func_native read_type inst (List.nth 0 (mod_funcs m) read_code)) /\
+        reduce_trans (fst q, snd q, Build_frame [] inst, invocation import [])
+                     (fst q', snd q', Build_frame [] inst, [v_to_e (word result)])).
 
 Definition write_forwards (m : module) :=
-  forall hs s hs' s' caller inst import entry byte result,
+  forall caller inst import entry,
     lookup_N (inst_funcs inst) 1%N = Some import ->
     linked_export inst "write_byte" 3%N entry ->
-    lookup_N (s_funcs s) entry =
-      Some (FC_func_native write_type inst (List.nth 1 (mod_funcs m) write_code)) ->
-    reduce_trans (hs, s, Build_frame [word byte] inst, invocation import [word byte])
-                 (hs', s', Build_frame [word byte] inst, [v_to_e (word result)]) ->
-    reduce_trans (hs, s, caller, invocation entry [word byte])
-                 (hs', s', caller, [v_to_e (word result)]).
+    RootContract.forwards
+      (fun q byte q' result =>
+        reduce_trans (fst q, snd q, caller, invocation entry [word byte])
+                     (fst q', snd q', caller, [v_to_e (word result)]))
+      (fun q byte q' result =>
+        lookup_N (s_funcs (snd q)) entry =
+          Some (FC_func_native write_type inst (List.nth 1 (mod_funcs m) write_code)) /\
+        reduce_trans (fst q, snd q, Build_frame [word byte] inst, invocation import [word byte])
+                     (fst q', snd q', Build_frame [word byte] inst, [v_to_e (word result)])).
 
 Theorem artifact_forwards_io :
   exists m, run_parse_module artifact_bytes = Some m /\
@@ -124,14 +131,14 @@ Theorem artifact_forwards_io :
 Proof.
   exists root_module; split; [exact root_decodes |].
   split; [reflexivity |]; split.
-  - intros hs s hs' s' caller inst import entry result Himport _ Hentry Hrun.
+  - intros caller inst import entry Himport _ [hs s] [] [hs' s'] result [Hentry Hrun].
     eapply invoke_wrapper with (parameters := []) (index := 0%N) (code := [BI_call 0%N]).
     + exact Hentry.
     + reflexivity.
     + eapply rt_trans; [|exact Hrun].
       apply rt_step, (call_import hs s (Build_frame [] inst) [] 0%N).
       exact Himport.
-  - intros hs s hs' s' caller inst import entry byte result Himport _ Hentry Hrun.
+  - intros caller inst import entry Himport _ [hs s] byte [hs' s'] result [Hentry Hrun].
     eapply invoke_wrapper with (parameters := [word_type]) (index := 1%N)
       (code := [BI_local_get 0%N; BI_call 1%N]).
     + exact Hentry.

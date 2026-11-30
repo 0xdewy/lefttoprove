@@ -10,8 +10,8 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-for module in root wasi-p1 cat; do
-    wasm-tools parse "$here/$module.wat" -o "$work/$module.wasm"
+for module in ../root/root ../root/wasi-p1 cat; do
+    wasm-tools parse "$here/$module.wat" -o "$work/${module##*/}.wasm"
 done
 
 "$here/../../run" --preload "root_host=$work/wasi-p1.wasm" \

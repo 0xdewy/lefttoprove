@@ -14,20 +14,16 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 case $# in
-    0)
-        wasm-tools parse "$here/root.wat" -o "$work/root.wasm"
-        wasm-tools parse "$here/cat.wat" -o "$work/cat.wasm"
-        ;;
-    2)
-        cp "$1" "$work/root.wasm"
-        cp "$2" "$work/cat.wasm"
-        ;;
+    0) wasm-tools parse "$here/root.wat" -o "$work/root.wasm" ;;
+    1) cp "$1" "$work/root.wasm" ;;
     *)
-        printf 'Usage: verify.sh [root.wasm cat.wasm]\n' >&2
+        printf 'Usage: verify.sh [root.wasm]\n' >&2
         exit 2
         ;;
 esac
-cp "$here/Root.v" "$here/Cat.v" "$work/"
+mkdir "$work/proof" "$work/spec"
+cp "$here/Root.v" "$work/proof/"
+cp "$here/Contract.v" "$work/spec/RootContract.v"
 cd "$work"
 
 embed() {
@@ -50,11 +46,11 @@ embed() {
 {
     printf '%s\n' 'From Stdlib Require Import List Strings.Byte.' 'Import ListNotations.'
     embed root.wasm artifact_bytes
-    embed cat.wasm cat_bytes
-} > ArtifactBytes.v
+} > proof/ArtifactBytes.v
 
-rocq compile -q -R "$theories" Wasm -Q . RootIO ArtifactBytes.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO Root.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO Cat.v
-"$here/../../verify" -silent -R "$theories" Wasm -Q . RootIO RootIO.Cat
-printf '%s\n' 'Root I/O and cat proofs checked.'
+set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
+rocq compile -q "$@" spec/RootContract.v
+rocq compile -q "$@" proof/ArtifactBytes.v
+rocq compile -q "$@" proof/Root.v
+"$here/../../verify" -silent "$@" RootIO.Root
+printf '%s\n' 'Root I/O proof checked.'
