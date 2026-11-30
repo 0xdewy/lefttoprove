@@ -1,6 +1,6 @@
 # root
 
-**Status:** Open. The [byte I/O milestone](README.md) has checked core-Wasm proofs for I/O forwarding and the stdin-only `cat` loop.
+**Status:** Open. The [byte I/O milestone](README.md) has a checked core-Wasm proof for I/O forwarding. The stdin-only [cat milestone](../cat/README.md) is built on it.
 
 **Target:** A small shared WASI 0.2 support library for WebAssembly commands.
 
@@ -27,7 +27,7 @@ Use byte-preserving input and output streams. Model finite inputs and bounded gu
 2. **Memory and capabilities.** Under the documented buffer and initial-state preconditions, show that guest memory accesses are in bounds, bytes outside the declared writable regions are preserved, and calls use only the handles allowed by the interface.
 3. **Progress.** State the host progress assumption. For finite input and available guest resources, show termination under that assumption. Establish what remains true while a host call is pending or a stream remains unready.
 4. **Execution on the artifact.** Connect the exact compiled Wasm bytes to the WasmCert instructions and operational theorem. Account for relevant exports, imports, and initial state. Describe the proof boundary around binary decoding and any host or component adapter.
-5. **Composition.** Implement a no-argument, stdin-only `cat` as a small consumer of `root`. Derive that its successful stdout equals stdin byte for byte and that it propagates I/O failure, using the library contracts. Track what is checked at core-module and end-to-end command boundaries.
+5. **Composition.** Show that commands can use `root`'s contracts, as the [cat milestone](../cat/README.md) does for a no-argument, stdin-only `cat`. Derive that its successful stdout equals stdin byte for byte and that it propagates I/O failure, using the library contracts. Track what is checked at core-module and end-to-end command boundaries.
 
 ## Fixtures
 
@@ -35,7 +35,7 @@ Cover empty input, embedded NUL bytes, one-byte chunks, an empty read before EOF
 
 ## First formal task
 
-The stdin-only byte-copy milestone has a finite-trace statement, `implements_copy`, in [Contract.v](Contract.v), with [reference traces](fixtures.json). The statement defines success and the written prefix on failure for a byte-at-a-time adapter. The submission should instantiate it with a relation derived from the Wasm execution and document any adapter hypotheses.
+The byte I/O milestone's interface is stated in [Contract.v](Contract.v): the result encoding of `read_byte` and `write_byte`, and `forwards`, which says an export returns exactly what its host import returns. `artifact_forwards_io` in [Root.v](Root.v) proves this for the assembled module. Extending the interface toward the full profile is open.
 
 Replay the statement and its examples from the repository root using Rocq:
 
