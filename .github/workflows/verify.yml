@@ -1,0 +1,42 @@
+name: Verify contribution
+run-name: "Proof review #${{ github.event.pull_request.number }} @ ${{ github.event.pull_request.head.sha }}"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+    paths: ["targets/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Review submission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate target and contribution type
+        id: submission
+        run: python3 .github/scripts/validate-submission.py
+      - name: Build replay environment
+        if: steps.submission.outputs.kind == 'proof'
+        run: docker build --tag lefttoprove-verifier .github/proof-toolchain
+      - name: Replay the target proof
+        if: steps.submission.outputs.kind == 'proof'
+        env:
+          TARGET: ${{ steps.submission.outputs.target }}
+        shell: bash
+        run: |
+          set -o pipefail
+          git archive HEAD | docker run --rm -i --network none --cap-drop ALL \
+            --security-opt no-new-privileges lefttoprove-verifier \
+            sh -ec 'work=$(mktemp -d); tar -xf - -C "$work"; cd "$work"; exec opam exec -- sh "$1"' \
+            sh "targets/$TARGET/verify.sh"

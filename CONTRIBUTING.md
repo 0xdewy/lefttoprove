@@ -2,6 +2,19 @@
 
 Start with a task brief in `targets/`. Read the supported invocation, input domain, and host assumptions before choosing a first proof obligation. For [root](targets/root/SPEC.md), the stream operations are a useful starting point.
 
+## Open a pull request
+
+Fork this repository, make one branch for your target, and [open a pull request](https://github.com/bloom-directory/lefttoprove/compare) against `main`. Fill in the template's two metadata lines, for example:
+
+```text
+Target: root
+Contribution: proof
+```
+
+Use `Contribution: scope` when proposing or changing a target's specification. Keep target changes under `targets/<catalogue-id>/`.
+
+GitHub Actions validates the metadata and runs the target's `verify.sh` for proof submissions in the project's pinned replay environment. A passing check makes a proof ready for review. A reviewer checks the statement, artifact binding, replay, and assumptions before acceptance. Maintainers can use the `proof-in-review` label while reviewing. Apply `proof-accepted` when merging a check-passing proof that satisfies the listed target. The [review queue](https://lefttoprove.com/review/) reflects these GitHub states.
+
 ## What to submit
 
 1. **Scope.** Name the task and describe the property in terms of observable behavior. Include the relevant inputs, outputs, exit status, and host effects. State the preconditions and the behavior outside the scope of the contribution.
@@ -24,7 +37,7 @@ Put the implementation, proof, and reproduction instructions beside the task bri
 
 1. Produce or select the exact artifact being checked and fail if the artifact and proof inputs disagree.
 2. Compile the required proof sources with `rocq compile` and record `Print Assumptions` for the main theorem.
-3. Check the compiled theorem and its dependencies with `rocq check`. Use the same load-path mappings as the compilation step.
+3. Check the compiled theorem and its dependencies with the Rocq checker, available through `./verify`. Use the same load-path mappings as the compilation step.
 
 Use ordinary shell commands and the pinned tools required by the task. Keep installation separate from replay. Document any additional dependency and its purpose. If the command needs special runtime flags, document the `./run` invocation or supply a small task-local run script.
 

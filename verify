@@ -7,4 +7,7 @@ fi
 if command -v rocqchk >/dev/null 2>&1; then
     exec rocqchk "$@"
 fi
-exec coqchk "$@"
+if command -v coqchk >/dev/null 2>&1; then
+    exec coqchk "$@"
+fi
+exec rocq check "$@"

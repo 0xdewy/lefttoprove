@@ -1,0 +1,30 @@
+[
+  {
+    "name": "empty input",
+    "reads": ["eof"],
+    "writes": [],
+    "result": "copied",
+    "stdout": []
+  },
+  {
+    "name": "embedded NUL",
+    "reads": [0, 97, "eof"],
+    "writes": [true, true],
+    "result": "copied",
+    "stdout": [0, 97]
+  },
+  {
+    "name": "read error after one byte",
+    "reads": [97, "error"],
+    "writes": [true],
+    "result": "failed",
+    "stdout": [97]
+  },
+  {
+    "name": "write error after one byte",
+    "reads": [97, 98, "eof"],
+    "writes": [true, false],
+    "result": "failed",
+    "stdout": [97]
+  }
+]

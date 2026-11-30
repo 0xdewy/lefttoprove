@@ -33,6 +33,19 @@ Use byte-preserving input and output streams. Model finite inputs and bounded gu
 
 Cover empty input, embedded NUL bytes, one-byte chunks, an empty read before EOF, limited or temporarily zero write capacity, and read or write failure after partial progress. Include flush failure, denied and missing file access, and the observable distinction between normal and error exits. When useful, a deliberately faulty variant can demonstrate that a claimed invariant detects a real behavioral defect.
 
+## First formal task
+
+The stdin-only byte-copy milestone has a finite-trace statement, `implements_copy`, in [Contract.v](Contract.v), with [reference traces](fixtures.json). The statement defines success and the written prefix on failure for a byte-at-a-time adapter. The submission should instantiate it with a relation derived from the Wasm execution and document any adapter hypotheses.
+
+Replay the statement and its examples from the repository root using Rocq:
+
+```sh
+rocq compile -Q targets/root RootSpec targets/root/Contract.v
+./verify -Q targets/root RootSpec RootSpec.Contract
+```
+
+These commands check the specification and examples. A contribution's `targets/root/verify.sh` must also check the artifact-bound implementation proof.
+
 ## Boundaries
 
 The first profile covers this small guest API and its stated host contract. Full libc ABI compatibility, threading, subprocesses, sockets, locale handling, and verification of the WASI host are outside this task. Start with a small independently replayable obligation, then extend the proof toward the full profile.
