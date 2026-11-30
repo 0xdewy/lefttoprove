@@ -40,6 +40,26 @@ rocq compile -Q proof Example proof/Execution.v
 
 `./verify` checks compiled Rocq libraries. Each target's `verify.sh` should reproduce the artifact when applicable, compile its proof sources, and check the resulting libraries from a clean checkout. See [Contributing](CONTRIBUTING.md) for the proof and replay requirements.
 
+## Mechanical acceptance
+
+A target with a closed contract has one statement in its `Contract.v`, such as `RootContract.accepted root_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
+
+For a proof pull request, CI runs `verify.sh` and then the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist and every `Contract.v`. It takes only the proof sources and `.wat` files from the pull request. It:
+
+1. builds the artifacts with the pinned wasm-tools and writes their SHA-256 to the job summary,
+2. compiles the proof against the base `Contract.v`,
+3. requires `artifact_accepted` to have exactly the type `<Contract>.accepted <bytes>`, and
+4. requires every assumption, by its fully qualified name from the Rocq checker, to match [.github/assumptions-allowlist.txt](.github/assumptions-allowlist.txt).
+
+To run it locally with your own Rocq and wasm-tools:
+
+```sh
+WASMCERT=/path/to/WasmCert-Rocq python3 .github/scripts/accept.py \
+  --trusted . --submission . --target cat --any-wasm-tools
+```
+
+When the check passes on a `Contribution: proof` pull request that changes only files under one target, and no `Contract.v` or `SPEC.md`, the auto-merge workflow labels it `proof-accepted`. If the `LTP_MERGE_TOKEN` secret is set, it also squash-merges it. That secret is a fine-grained personal access token, or a GitHub App token, for this repository with read and write access to contents and pull requests. Without it, the workflow comments that the proof needs a maintainer merge. Scope pull requests, and anything that changes `.github`, always need a maintainer.
+
 ## Licence
 
 [Apache-2.0](LICENSE).

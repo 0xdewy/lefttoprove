@@ -13,7 +13,11 @@ Contribution: proof
 
 Use `Contribution: scope` when proposing or changing a target's specification. Update `SPEC.md` and, when needed, `Contract.v` or `fixtures.json`. Submit implementation, proof, and replay changes in a separate `proof` pull request. Keep each target submission under `targets/<catalogue-id>/`.
 
-GitHub Actions validates the metadata and runs the target's `verify.sh` for proof submissions in the project's pinned replay environment. A passing check makes a proof ready for review. A reviewer checks the statement, artifact binding, replay, and assumptions before acceptance. Maintainers can use the `proof-in-review` label while reviewing. Apply `proof-accepted` when merging a check-passing proof that satisfies the listed target. The [review queue](https://lefttoprove.com/review/) reflects these GitHub states.
+GitHub Actions validates the metadata and runs the target's `verify.sh` for proof submissions in the project's pinned replay environment.
+
+For a target listed in [.github/targets.json](.github/targets.json), acceptance is mechanical. Prove `Theorem artifact_accepted : <Contract>.accepted <bytes>` with exactly the contract's type, for example `CatContract.accepted artifact_bytes cat_bytes` for cat. CI then checks the proof against the base branch's `Contract.v`, builds the bytes from your `.wat` with the pinned wasm-tools, and compares every assumption with [.github/assumptions-allowlist.txt](.github/assumptions-allowlist.txt). Don't write `ArtifactBytes.v` yourself; the check generates it. The [README](README.md#mechanical-acceptance) describes the check and how to run it locally. A proof that passes is labelled `proof-accepted` and merged automatically when the repository has a merge token set. Otherwise a maintainer merges it.
+
+A proof for a target without a closed contract needs review. A reviewer checks the statement, artifact binding, replay, and assumptions before acceptance. Maintainers can use the `proof-in-review` label while reviewing, and apply `proof-accepted` when merging. Scope submissions, and changes to `.github`, always need a maintainer. The [review queue](https://lefttoprove.com/review/) reflects these GitHub states.
 
 ## What to submit
 

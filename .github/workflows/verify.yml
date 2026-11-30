@@ -47,3 +47,23 @@ jobs:
             --security-opt no-new-privileges lefttoprove-verifier \
             sh -ec 'work=$(mktemp -d); tar -xf - -C "$work"; cd "$work"; exec opam exec -- sh "$1"' \
             sh "targets/$TARGET/verify.sh"
+      # The acceptance check runs the base branch's checker, targets.json,
+      # allowlist and Contract.v files. Only the proof sources and .wat files
+      # come from the pull request. The auto-merge workflow looks for this
+      # step by name, so keep the name in step with .github/scripts/auto_merge.py.
+      - name: Check the ${{ steps.submission.outputs.target }} proof against its contract
+        if: steps.submission.outputs.kind == 'proof'
+        env:
+          TARGET: ${{ steps.submission.outputs.target }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -o pipefail
+          trusted=$(mktemp -d)
+          git archive "$BASE_SHA" .github targets | tar -x -C "$trusted"
+          if [ ! -f "$trusted/.github/scripts/accept.py" ]; then
+            echo "::error::The base branch has no acceptance checker."
+            exit 1
+          fi
+          python3 "$trusted/.github/scripts/accept.py" --trusted "$trusted" \
+            --submission "$PWD" --target "$TARGET" --image lefttoprove-verifier
