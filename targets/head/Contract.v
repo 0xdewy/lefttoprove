@@ -62,6 +62,13 @@ Proof. reflexivity. Qed.
 Example no_arguments : line_count [] = Some 10.
 Proof. reflexivity. Qed.
 
+(* root's arg_byte takes the position as an i32, so a command can only see the
+   first 2^32 bytes of an argument. Two argument lists that differ beyond that
+   look the same to every artifact, so the statement covers only arguments
+   shorter than 2^32 bytes. Under WASI they must fit in wasm32 memory anyway. *)
+Definition addressable (args : list (list Byte.byte)) : Prop :=
+  Forall (fun arg => List.length arg < Nat.pow 2 32) args.
+
 (* Counts the statement covers. A count from 2^31 up is accepted by GNU head
    but is outside this milestone. *)
 Definition bound : nat := Nat.pow 2 31.
@@ -203,6 +210,7 @@ Definition head_linked (root_m head_m : module) (root_inst head_inst : moduleins
   linked (snd q) head_m head_inst (head_imports root_read root_write root_count root_byte).
 
 (* For every host meeting the model, and every linking the host keeps,
+   and every argument list whose arguments are shorter than 2^32 bytes,
    calling head's `head` export from any frame and any ready state:
    - with a line count n below `bound` in the accepted grammar, returns 0
      and stdout gains exactly line_prefix n of stdin;
@@ -221,6 +229,7 @@ Definition head_stdin (root_m head_m : module) : Prop :=
          adapter_read adapter_write adapter_count adapter_byte
          root_read root_write root_count root_byte q) ->
     host_model stdin stdout args adapter_read adapter_write adapter_count adapter_byte ready ->
+    addressable args ->
     forall q, ready q ->
       (forall n, line_count args = Some n -> n < bound ->
          exists q',
