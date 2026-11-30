@@ -293,7 +293,7 @@ def check_target(config, name, trusted, submission, image, any_wasm_tools, allow
         process = run(work, image)
     report = parse_output(process.stdout.decode(errors="replace"))
     expected = config["wasm_tools"]
-    if report["wasm_tools"] and not any_wasm_tools and not report["wasm_tools"].startswith(f"wasm-tools {expected} "):
+    if report["wasm_tools"] and not any_wasm_tools and report["wasm_tools"].split(" ")[:2] != ["wasm-tools", expected]:
         raise Rejected(f"Expected wasm-tools {expected}, found {report['wasm_tools']}")
     if process.returncode != 0 or report["stage"] != "done":
         stage = STAGES.get(report["stage"], report["stage"] or "starting")
