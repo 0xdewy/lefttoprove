@@ -22,7 +22,7 @@ case $# in
         ;;
 esac
 mkdir "$work/proof" "$work/spec"
-cp "$here/Root.v" "$work/proof/"
+cp "$here/Steps.v" "$here/Root.v" "$work/proof/"
 cp "$here/Contract.v" "$work/spec/RootContract.v"
 cd "$work"
 
@@ -51,6 +51,7 @@ embed() {
 set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
 rocq compile -q "$@" spec/RootContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
+rocq compile -q "$@" proof/Steps.v
 rocq compile -q "$@" proof/Root.v
 "$here/../../verify" -silent "$@" RootIO.Root
 printf '%s\n' 'Root I/O proof checked.'

@@ -29,8 +29,17 @@ The script assembles and embeds `root.wasm`, compiles the contract and proof, pr
 
 ## What the proof covers
 
-`artifact_forwards_io` in [Root.v](Root.v) checks that WasmCert decodes the complete assembled module to the expected imports, exports, signatures, and bodies. In WasmCert's operational semantics, given a correctly linked instance and a returning adapter invocation, it constructs a finite execution of the corresponding `root` export. The read result is unchanged. The write receives the original argument and returns the unchanged result. In each case the wrapper returns normally with the same final store and host state as the import execution.
+`artifact_accepted` in [Root.v](Root.v) proves `RootContract.accepted` for the assembled module. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-byte-io-forwarding). The proof checks that WasmCert decodes the complete module to the expected imports, exports, signatures and bodies. From the closed linking definition it derives the instance's function space and stored bodies, then builds a finite execution of each export around the adapter call. It also gives a store that links the module, for the non-vacuity conjunct.
 
-The model takes the link bindings and individual adapter transitions as hypotheses. The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality, and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
+The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
 
-[Contract.v](Contract.v) states the interface result encoding and the `forwards` relation. The assembled-module theorem instantiates `forwards`, and the cat proof uses the same result encoding for the modeled adapter calls. The full WASI 0.2 profile is still open.
+## Step lemmas
+
+[Steps.v](Steps.v) holds WasmCert execution steps that don't mention a particular module, so other targets can reuse them. `verify.sh` for root and cat compiles it before the proofs. It provides:
+
+- `at_code`, `one_step`, `step_then` and `lift_run`, for chaining steps and running code inside a label context.
+- `invoke_native`, for calling a native function with any number of parameters, locals and results, given a run of its body in a fresh frame.
+- `call_import` and `prefix_call`, for a `call` with values below it and code after it.
+- `local_get_step`, `local_set_step`, `relop_i32_step`, `binop_i32_step`, `br_if_true_step`, `br_if_false_step` and `drop_step`, for single instructions.
+
+A target that uses it copies `targets/root/Steps.v` into its replay directory and compiles it in the `RootIO` namespace, as cat's `verify.sh` does.

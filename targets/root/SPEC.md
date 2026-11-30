@@ -33,18 +33,36 @@ Use byte-preserving input and output streams. Model finite inputs and bounded gu
 
 Cover empty input, embedded NUL bytes, one-byte chunks, an empty read before EOF, limited or temporarily zero write capacity, and read or write failure after partial progress. Include flush failure, denied and missing file access, and the observable distinction between normal and error exits. When useful, a deliberately faulty variant can demonstrate that a claimed invariant detects a real behavioral defect.
 
-## First formal task
+## First milestone: byte I/O forwarding
 
-The byte I/O milestone's interface is stated in [Contract.v](Contract.v): the result encoding of `read_byte` and `write_byte`, and `forwards`, which says an export returns exactly what its host import returns. `artifact_forwards_io` in [Root.v](Root.v) proves this for the assembled module. Extending the interface toward the full profile is open.
+A submission is accepted when this theorem replays, with exactly this type:
 
-Replay the statement and its examples from the repository root using Rocq:
-
-```sh
-rocq compile -Q targets/root RootSpec targets/root/Contract.v
-./verify -Q targets/root RootSpec RootSpec.Contract
+```coq
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 ```
 
-These commands check the specification and examples. A contribution's `targets/root/verify.sh` must also check the artifact-bound implementation proof.
+`root_bytes` is the submitted `root.wasm`, assembled from `root.wat`. `accepted` is closed: [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
+
+- **Decoding.** WasmCert decodes the artifact.
+- **Interface.** `root.wasm` exports `read_byte` and `write_byte`. They return the encoded results of the byte I/O interface: a byte from 0 through 255, `-1` at end of input or `-2` on failure for a read, and 0 or 1 for a write.
+- **Linking.** For any instance whose function space is its imports followed by its own decoded functions, with `root_host.read_byte` and `root_host.write_byte` bound to the adapter's functions.
+- **Host.** For any adapter call that, from any frame, runs between two host states and stores and returns one `i32`.
+- **Result.** Calling the matching export from any frame runs between the same states and returns the same `i32`. `write_byte` passes its argument through unchanged, for every `i32` argument.
+- **Non-vacuity.** Some store links the module this way, with both exports present. Without this, an artifact with no such export, or one that can't be linked, would make the statement hold trivially.
+
+What the statement leaves unconstrained, a proof can't rely on:
+
+- Imports other than the two adapter functions are linked to arbitrary addresses, so the exports mustn't call them.
+- Tables, memories and globals are arbitrary.
+- The adapter's behaviour beyond the one call is arbitrary. Command contracts such as [cat's](../cat/SPEC.md) state the host model for whole runs.
+
+The host hypothesis is stated for every calling frame. WasmCert's host calls don't read the caller's frame, so a real adapter call that runs from one frame runs from all of them.
+
+## Checked by fixtures, not by the theorem
+
+root has no fixtures of its own. The Preview 1 adapter in [wasi-p1.wat](wasi-p1.wat) is exercised by [cat's](../cat/README.md) Wasmtime checks, which cover binary input, EOF and injected read and write errors.
+
+Replay with `targets/root/verify.sh`, as described in the [README](README.md#replay-the-proof).
 
 ## Boundaries
 

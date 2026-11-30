@@ -1,14 +1,20 @@
-From Stdlib Require Import ZArith Strings.Byte.
+From Stdlib Require Import List NArith ZArith Strings.Byte Strings.String.
+From Wasm Require Import datatypes operations opsem binary_format_parser.
+Import ListNotations.
 
 Local Open Scope Z_scope.
 
-(* Byte I/O interface for the first root milestone, one byte per call.
+(* The root byte I/O milestone. This file is the whole statement a proof is
+   accepted against. Every name the statement mentions is defined here, so a
+   submission supplies only the artifact bytes and a proof of `accepted`. *)
+
+(* Byte I/O interface, one byte per call.
    read_byte returns a byte from 0 through 255, -1 at end of input, or -2 on
    failure. write_byte takes one byte and returns 0 when the host reports it
    written, or 1 on failure. Commands such as cat state their own contracts
    in terms of these results. *)
 Inductive read_event :=
-| NextByte (value : byte)
+| NextByte (value : Byte.byte)
 | EndOfInput
 | ReadError.
 
@@ -21,16 +27,112 @@ Definition read_result (event : read_event) : Z :=
 
 Definition write_result (written : bool) : Z := if written then 0 else 1.
 
-(* Each root export forwards to the matching host import. Whenever the import
-   runs from a state with an argument to a final state and result, the export
-   does the same, returning the result unchanged. *)
-Definition forwards {State Arg Result : Type}
-    (export import : State -> Arg -> State -> Result -> Prop) : Prop :=
-  forall state argument state' result,
-    import state argument state' result -> export state argument state' result.
-
 Example end_of_input_is_minus_one : read_result EndOfInput = -1.
 Proof. reflexivity. Qed.
 
 Example nul_reads_as_zero : read_result (NextByte Byte.x00) = 0.
 Proof. reflexivity. Qed.
+
+(* Shared vocabulary for statements about linked core Wasm modules. *)
+Definition byte_name := String.list_byte_of_string.
+Definition word (n : Wasm_int.Int32.int) : value := VAL_num (VAL_int32 n).
+Definition invocation (address : funcaddr) (args : list value) :=
+  v_to_e_list args ++ [AI_invoke address].
+
+(* `exported m inst name address`: the module exports a function under
+   this name and the instance resolves that export to this address. *)
+Definition exported (m : module) (inst : moduleinst) (name : string) (address : funcaddr) :=
+  exists index,
+    In (Build_module_export (byte_name name) (MED_func index)) (mod_exports m) /\
+    lookup_N (inst_funcs inst) index = Some address.
+
+Section Linking.
+Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
+
+(* `linked s m inst resolve`: inst is an instance of m in store s. Its
+   function space is the imports followed by m's own functions, each stored
+   with its decoded body. Every import is a function, and `resolve` fixes the
+   address of the imports the statement depends on. All other instance
+   fields (tables, memories, globals) are left unconstrained, so a proof
+   cannot rely on them. *)
+Definition linked (s : store_record) (m : module) (inst : moduleinst)
+    (resolve : name -> name -> funcaddr -> Prop) : Prop :=
+  inst_types inst = mod_types m /\
+  exists imports own,
+    inst_funcs inst = imports ++ own /\
+    Forall2 (fun import address =>
+      (exists type_index, imp_desc import = MID_func type_index) /\
+      resolve (imp_module import) (imp_name import) address)
+      (mod_imports m) imports /\
+    Forall2 (fun func address =>
+      exists type,
+        lookup_N (mod_types m) (modfunc_type func) = Some type /\
+        lookup_N (s_funcs s) address = Some (FC_func_native type inst func))
+      (mod_funcs m) own.
+
+End Linking.
+
+(* root's imports: root_host.read_byte and root_host.write_byte are the host
+   adapter's functions. Any other import is linked to an arbitrary address. *)
+Definition root_imports (adapter_read adapter_write : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  module_name = byte_name "root_host" ->
+  (import_name = byte_name "read_byte" -> address = adapter_read) /\
+  (import_name = byte_name "write_byte" -> address = adapter_write).
+
+Section Execution.
+Context {hfc : host_function_class} {memory : BlockUpdateMemory}
+        {runtime : @host hfc memory}.
+
+(* Non-vacuity: some store and instance satisfy every linking hypothesis of
+   the statement at once. Without it, a module that cannot be linked (no
+   such export, a bad index, a non-function import) would satisfy the
+   statement trivially. *)
+Definition root_linkable (root_m : module) : Prop :=
+  exists (s : store_record) root_inst adapter_read adapter_write read write,
+    linked s root_m root_inst (root_imports adapter_read adapter_write) /\
+    exported root_m root_inst "read_byte" read /\
+    exported root_m root_inst "write_byte" write.
+
+(* read_byte forwards to the adapter. Whenever the adapter's read, called
+   from any frame, runs from a host state and store to a final state and an
+   i32 result, calling root's read_byte export from any frame runs between
+   the same states and returns the same result. *)
+Definition read_forwards (root_m : module) : Prop :=
+  forall s root_inst adapter_read adapter_write entry,
+    linked s root_m root_inst (root_imports adapter_read adapter_write) ->
+    exported root_m root_inst "read_byte" entry ->
+    forall hs hs' s' result,
+      (forall f, reduce_trans (hs, s, f, invocation adapter_read [])
+                              (hs', s', f, [v_to_e (word result)])) ->
+      forall caller,
+        reduce_trans (hs, s, caller, invocation entry [])
+                     (hs', s', caller, [v_to_e (word result)]).
+
+(* write_byte forwards its argument to the adapter and returns the
+   adapter's result unchanged, for every i32 argument. *)
+Definition write_forwards (root_m : module) : Prop :=
+  forall s root_inst adapter_read adapter_write entry,
+    linked s root_m root_inst (root_imports adapter_read adapter_write) ->
+    exported root_m root_inst "write_byte" entry ->
+    forall hs hs' s' argument result,
+      (forall f, reduce_trans (hs, s, f, invocation adapter_write [word argument])
+                              (hs', s', f, [v_to_e (word result)])) ->
+      forall caller,
+        reduce_trans (hs, s, caller, invocation entry [word argument])
+                     (hs', s', caller, [v_to_e (word result)]).
+
+End Execution.
+
+(* The accepted statement. root_bytes is the submitted root.wasm, embedded
+   by the replay environment. The proof is checked against this type exactly:
+
+     Theorem artifact_accepted : RootContract.accepted root_bytes. *)
+Definition accepted (root_bytes : list Byte.byte) : Prop :=
+  exists root_m,
+    run_parse_module root_bytes = Some root_m /\
+    forall (hfc : host_function_class) (memory : BlockUpdateMemory)
+           (runtime : @host hfc memory),
+      @root_linkable hfc memory root_m /\
+      @read_forwards hfc memory runtime root_m /\
+      @write_forwards hfc memory runtime root_m.

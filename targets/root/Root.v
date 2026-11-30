@@ -1,14 +1,12 @@
-From Stdlib Require Import List NArith Strings.String Relations.Relation_Operators.
+From Stdlib Require Import List NArith ZArith Strings.String Relations.Relation_Operators.
 From Wasm Require Import binary_format_parser opsem.
-From RootIO Require Import ArtifactBytes.
+From RootIO Require Import ArtifactBytes Steps.
 From Specs Require Import RootContract.
 
-Import ListNotations.
+Import ListNotations RootContract.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
-Definition byte_name := String.list_byte_of_string.
-Definition word v := VAL_num (VAL_int32 v).
 Definition word_type := T_num T_i32.
 Definition read_type := Tf [] [word_type].
 Definition write_type := Tf [word_type] [word_type].
@@ -26,136 +24,143 @@ Definition root_module :=
 Lemma root_decodes : run_parse_module artifact_bytes = Some root_module.
 Proof. vm_compute. reflexivity. Qed.
 
+(* Inverting `linked` and `exported` for the decoded module. *)
+Ltac invert_forall2 :=
+  repeat match goal with
+  | H : Forall2 _ (_ :: _) _ |- _ => inversion H; subst; clear H
+  | H : Forall2 _ [] _ |- _ => inversion H; subst; clear H
+  end.
+
+Section Linking.
+Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
+
+Lemma root_linked_shape (s : store_record) inst adapter_read adapter_write :
+  linked s root_module inst (root_imports adapter_read adapter_write) ->
+  exists read write,
+    inst_funcs inst = [adapter_read; adapter_write; read; write] /\
+    lookup_N (s_funcs s) read = Some (FC_func_native read_type inst read_code) /\
+    lookup_N (s_funcs s) write = Some (FC_func_native write_type inst write_code).
+Proof.
+  intros [_ [imports [own [Hfuncs [Himports Hown]]]]].
+  cbn [mod_imports mod_funcs root_module] in Himports, Hown.
+  invert_forall2.
+  cbn [imp_module imp_name] in *.
+  match goal with
+  | H1 : (exists _, _) /\ root_imports _ _ _ (byte_name "read_byte") ?a,
+    H2 : (exists _, _) /\ root_imports _ _ _ (byte_name "write_byte") ?b |- _ =>
+      destruct H1 as [_ H1]; destruct H2 as [_ H2];
+      pose proof (proj1 (H1 eq_refl) eq_refl); pose proof (proj2 (H2 eq_refl) eq_refl); subst a b
+  end.
+  match goal with
+  | H1 : exists _, _ /\ lookup_N _ ?r = Some (FC_func_native _ _ read_code),
+    H2 : exists _, _ /\ lookup_N _ ?w = Some (FC_func_native _ _ write_code) |- _ =>
+      destruct H1 as [t1 [Ht1 Hr]]; destruct H2 as [t2 [Ht2 Hw]];
+      cbn in Ht1, Ht2; injection Ht1 as <-; injection Ht2 as <-;
+      exists r, w; repeat split; assumption
+  end.
+Qed.
+
+Lemma root_export_read inst entry :
+  exported root_module inst "read_byte" entry ->
+  lookup_N (inst_funcs inst) 2%N = Some entry.
+Proof.
+  intros [index [Hin Hlookup]].
+  destruct Hin as [Heq | [Heq | []]].
+  - injection Heq as <-. exact Hlookup.
+  - vm_compute in Heq. discriminate.
+Qed.
+
+Lemma root_export_write inst entry :
+  exported root_module inst "write_byte" entry ->
+  lookup_N (inst_funcs inst) 3%N = Some entry.
+Proof.
+  intros [index [Hin Hlookup]].
+  destruct Hin as [Heq | [Heq | []]].
+  - vm_compute in Heq. discriminate.
+  - injection Heq as <-. exact Hlookup.
+Qed.
+
+Definition witness_inst :=
+  Build_moduleinst [read_type; write_type] [0%N; 1%N; 2%N; 3%N] [] [] [] [] [] [].
+
+Definition witness_store : store_record :=
+  Build_store_record
+    [FC_func_native read_type witness_inst read_code;
+     FC_func_native write_type witness_inst write_code;
+     FC_func_native read_type witness_inst read_code;
+     FC_func_native write_type witness_inst write_code] [] [] [] [] [].
+
+Lemma witness_linked :
+  linked witness_store root_module witness_inst (root_imports 0%N 1%N).
+Proof.
+  split; [reflexivity |].
+  exists [0%N; 1%N], [2%N; 3%N]. split; [reflexivity |]. split.
+  - apply Forall2_cons;
+      [split; [eexists; reflexivity | intros _; split; intro Hname;
+        [reflexivity | vm_compute in Hname; discriminate]] |].
+    apply Forall2_cons;
+      [split; [eexists; reflexivity | intros _; split; intro Hname;
+        [vm_compute in Hname; discriminate | reflexivity]] | apply Forall2_nil].
+  - apply Forall2_cons; [eexists; split; reflexivity |].
+    apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
+Qed.
+
+Lemma root_is_linkable : root_linkable root_module.
+Proof.
+  exists witness_store, witness_inst, 0%N, 1%N, 2%N, 3%N.
+  split; [exact witness_linked |]. split.
+  - exists 2%N. split; [left; reflexivity | reflexivity].
+  - exists 3%N. split; [right; left; reflexivity | reflexivity].
+Qed.
+
+End Linking.
+
 Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
         {runtime : @host hfc memory}.
 
-Definition invocation address args := v_to_e_list args ++ [AI_invoke address].
-
-Definition within_wrapper (caller : frame)
-    (cfg : host_state * store_record * frame * list administrative_instruction) :=
-  let '(hs, s, f, instructions) := cfg in
-  (hs, s, caller, [AI_frame 1 f [AI_label 1 [] instructions]]).
-
-Lemma lift_into_wrapper caller start finish :
-  reduce_trans start finish ->
-  reduce_trans (within_wrapper caller start) (within_wrapper caller finish).
+Lemma root_read_forwards : read_forwards root_module.
 Proof.
-  intro Hrun; induction Hrun.
-  - apply rt_step.
-    destruct x as [[[hs s] f] es], y as [[[hs' s'] f'] es']; simpl in *.
-    apply r_frame.
-    eapply r_label with (lh := LH_rec [] 1 [] (LH_base [] []) []).
-    + exact H.
-    + simpl; now rewrite List.app_nil_r.
-    + simpl; now rewrite List.app_nil_r.
-  - apply rt_refl.
-  - eapply rt_trans; eauto.
+  intros s inst adapter_read adapter_write entry Hlinked Hexport hs hs' s' result Hadapter caller.
+  destruct (root_linked_shape s inst adapter_read adapter_write Hlinked)
+    as [read [write [Hfuncs [Hread _]]]].
+  pose proof (root_export_read inst entry Hexport) as Hentry.
+  rewrite Hfuncs in Hentry. injection Hentry as <-.
+  apply (invoke_native hs s hs' s' caller inst read 0%N [] [word_type] [] [] [BI_call 0%N]
+    [] [word result] (Build_frame [] inst)); try reflexivity; [exact Hread |].
+  eapply rt_trans; [| exact (Hadapter (Build_frame [] inst))].
+  apply rt_step, (call_import hs s (Build_frame [] inst) [] 0%N).
+  cbn. rewrite Hfuncs. reflexivity.
 Qed.
 
-Lemma invoke_wrapper hs s hs' s' caller inst entry index parameters args code result :
-  lookup_N (s_funcs s) entry =
-    Some (FC_func_native (Tf parameters [word_type]) inst
-      (Build_module_func index [] code)) ->
-  List.length args = List.length parameters ->
-  reduce_trans (hs, s, Build_frame args inst, to_e_list code)
-               (hs', s', Build_frame args inst, [v_to_e (word result)]) ->
-  reduce_trans (hs, s, caller, invocation entry args)
-               (hs', s', caller, [v_to_e (word result)]).
+Lemma root_write_forwards : write_forwards root_module.
 Proof.
-  intros Hentry Hlength Hbody.
-  eapply rt_trans with (y := within_wrapper caller (hs, s, Build_frame args inst, to_e_list code)).
-  - apply rt_step. unfold reduce_tuple, invocation; cbn [within_wrapper].
-    replace (Build_frame args inst) with (Build_frame (args ++ []) inst)
-      by now rewrite List.app_nil_r.
-    eapply r_invoke_native with (x := index) (ts := []) (es := code)
-      (ts1 := parameters) (ts2 := [word_type]) (vs := args)
-      (n := List.length parameters) (m := 1%nat) (k := 0%nat)
-      (defaults := []); try reflexivity; assumption.
-  - eapply rt_trans.
-    + exact (lift_into_wrapper caller _ _ Hbody).
-    + cbn [within_wrapper].
-      eapply rt_trans with (y := (hs', s', caller,
-        [AI_frame 1 (Build_frame args inst) [v_to_e (word result)]])).
-      * apply rt_step, r_frame, r_simple, rs_label_const; reflexivity.
-      * apply rt_step, r_simple, rs_local_const; reflexivity.
-Qed.
-
-Lemma call_import hs s f args index address :
-  lookup_N (inst_funcs (f_inst f)) index = Some address ->
-  reduce hs s f (v_to_e_list args ++ [AI_basic (BI_call index)])
-         hs s f (invocation address args).
-Proof.
-  intros Himport.
-  eapply r_label with (lh := LH_base args []).
-  - apply r_call; exact Himport.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
-Definition linked_export inst name index entry :=
-  lookup_N (inst_funcs inst) index = Some entry /\
-  List.In (Build_exportinst (byte_name name) (EV_func entry)) (inst_exports inst).
-
-Definition read_forwards (m : module) :=
-  forall caller inst import entry,
-    lookup_N (inst_funcs inst) 0%N = Some import ->
-    linked_export inst "read_byte" 2%N entry ->
-    RootContract.forwards
-      (fun q (_ : unit) q' result =>
-        reduce_trans (fst q, snd q, caller, invocation entry [])
-                     (fst q', snd q', caller, [v_to_e (word result)]))
-      (fun q _ q' result =>
-        lookup_N (s_funcs (snd q)) entry =
-          Some (FC_func_native read_type inst (List.nth 0 (mod_funcs m) read_code)) /\
-        reduce_trans (fst q, snd q, Build_frame [] inst, invocation import [])
-                     (fst q', snd q', Build_frame [] inst, [v_to_e (word result)])).
-
-Definition write_forwards (m : module) :=
-  forall caller inst import entry,
-    lookup_N (inst_funcs inst) 1%N = Some import ->
-    linked_export inst "write_byte" 3%N entry ->
-    RootContract.forwards
-      (fun q byte q' result =>
-        reduce_trans (fst q, snd q, caller, invocation entry [word byte])
-                     (fst q', snd q', caller, [v_to_e (word result)]))
-      (fun q byte q' result =>
-        lookup_N (s_funcs (snd q)) entry =
-          Some (FC_func_native write_type inst (List.nth 1 (mod_funcs m) write_code)) /\
-        reduce_trans (fst q, snd q, Build_frame [word byte] inst, invocation import [word byte])
-                     (fst q', snd q', Build_frame [word byte] inst, [v_to_e (word result)])).
-
-Theorem artifact_forwards_io :
-  exists m, run_parse_module artifact_bytes = Some m /\
-            m = root_module /\ read_forwards m /\ write_forwards m.
-Proof.
-  exists root_module; split; [exact root_decodes |].
-  split; [reflexivity |]; split.
-  - intros caller inst import entry Himport _ [hs s] [] [hs' s'] result [Hentry Hrun].
-    eapply invoke_wrapper with (parameters := []) (index := 0%N) (code := [BI_call 0%N]).
-    + exact Hentry.
-    + reflexivity.
-    + eapply rt_trans; [|exact Hrun].
-      apply rt_step, (call_import hs s (Build_frame [] inst) [] 0%N).
-      exact Himport.
-  - intros caller inst import entry Himport _ [hs s] byte [hs' s'] result [Hentry Hrun].
-    eapply invoke_wrapper with (parameters := [word_type]) (index := 1%N)
-      (code := [BI_local_get 0%N; BI_call 1%N]).
-    + exact Hentry.
-    + reflexivity.
-    + eapply rt_trans with (y := (hs, s, Build_frame [word byte] inst,
-        [v_to_e (word byte); AI_basic (BI_call 1%N)])).
-      * apply rt_step.
-        eapply r_label with (lh := LH_base [] [AI_basic (BI_call 1%N)])
-          (es := [AI_basic (BI_local_get 0%N)]) (es' := [v_to_e (word byte)]).
-        -- apply r_local_get; reflexivity.
-        -- reflexivity.
-        -- reflexivity.
-      * eapply rt_trans; [|exact Hrun].
-        apply rt_step, (call_import hs s (Build_frame [word byte] inst) [word byte] 1%N).
-        exact Himport.
+  intros s inst adapter_read adapter_write entry Hlinked Hexport hs hs' s' argument result
+    Hadapter caller.
+  destruct (root_linked_shape s inst adapter_read adapter_write Hlinked)
+    as [read [write [Hfuncs [_ Hwrite]]]].
+  pose proof (root_export_write inst entry Hexport) as Hentry.
+  rewrite Hfuncs in Hentry. injection Hentry as <-.
+  set (f := Build_frame [word argument] inst).
+  apply (invoke_native hs s hs' s' caller inst write 1%N [word_type] [word_type] [] []
+    [BI_local_get 0%N; BI_call 1%N] [word argument] [word result] f);
+    try reflexivity; [exact Hwrite |].
+  eapply rt_trans with (y := (hs, s, f, [v_to_e (word argument); AI_basic (BI_call 1%N)])).
+  - apply rt_step, (local_get_step (hs, s) f 0%N (word argument) [] [AI_basic (BI_call 1%N)]).
+    reflexivity.
+  - eapply rt_trans; [| exact (Hadapter f)].
+    apply rt_step, (call_import hs s f [word argument] 1%N).
+    cbn. rewrite Hfuncs. reflexivity.
 Qed.
 
 End Execution.
 
-Print Assumptions artifact_forwards_io.
+Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+Proof.
+  exists root_module. split; [exact root_decodes |].
+  intros hfc memory runtime.
+  split; [apply root_is_linkable |].
+  split; [apply root_read_forwards | apply root_write_forwards].
+Qed.
+
+Print Assumptions artifact_accepted.
