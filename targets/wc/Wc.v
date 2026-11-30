@@ -30,14 +30,23 @@ Definition read_type := Tf [] [i32_type].
 Definition write_type := Tf [i32_type] [i32_type].
 Definition read_code := Build_module_func 0%N [] [BI_call 0%N].
 Definition write_code := Build_module_func 1%N [] [BI_local_get 0%N; BI_call 1%N].
+Definition arg_byte_type := Tf [i32_type; i32_type] [i32_type].
+Definition count_args_code := Build_module_func 0%N [] [BI_call 2%N].
+Definition arg_byte_code :=
+  Build_module_func 2%N [] [BI_local_get 0%N; BI_local_get 1%N; BI_call 3%N].
 
 Definition root_module :=
-  Build_module [read_type; write_type] [read_code; write_code]
+  Build_module [read_type; write_type; arg_byte_type]
+    [read_code; write_code; count_args_code; arg_byte_code]
     [] [] [] [] [] None
     [Build_module_import (byte_name "root_host") (byte_name "read_byte") (MID_func 0%N);
-     Build_module_import (byte_name "root_host") (byte_name "write_byte") (MID_func 1%N)]
-    [Build_module_export (byte_name "read_byte") (MED_func 2%N);
-     Build_module_export (byte_name "write_byte") (MED_func 3%N)].
+     Build_module_import (byte_name "root_host") (byte_name "write_byte") (MID_func 1%N);
+     Build_module_import (byte_name "root_host") (byte_name "arg_count") (MID_func 0%N);
+     Build_module_import (byte_name "root_host") (byte_name "arg_byte") (MID_func 2%N)]
+    [Build_module_export (byte_name "read_byte") (MED_func 4%N);
+     Build_module_export (byte_name "write_byte") (MED_func 5%N);
+     Build_module_export (byte_name "arg_count") (MED_func 6%N);
+     Build_module_export (byte_name "arg_byte") (MED_func 7%N)].
 
 (* targets/wc/wc.wat. Locals of count: 0 lines, 1 bytes, 2 last read. *)
 Definition count_loop_body := [
@@ -200,15 +209,15 @@ Lemma root_facts s inst adapter_read root_read :
 Proof.
   intros [_ [imports [own [Hfuncs [Himports Hown]]]]] [index [Hin Hlookup]].
   simpl in Hin.
-  destruct Hin as [Hin | [Hin | []]]; injection Hin; intros; subst index;
-    [| discriminate].
+  destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]]; injection Hin; intros; subst index;
+    [| discriminate | discriminate | discriminate].
   pose proof (Forall2_length Himports) as Hlen; simpl in Hlen.
   rewrite Hfuncs in Hlookup |- *.
   split.
   - destruct (forall2_left _ _ _ 0 _ Himports eq_refl) as [a [Ha [_ Hresolve]]].
     rewrite (Hresolve eq_refl eq_refl) in Ha.
     apply (lookup_import _ _ 0); exact Ha.
-  - apply (lookup_own _ _ 2 0) in Hlookup; [| exact (eq_sym Hlen)].
+  - apply (lookup_own _ _ 4 0) in Hlookup; [| exact (eq_sym Hlen)].
     destruct (forall2_right _ _ _ 0 _ Hown Hlookup) as [func [Hfunc [type [Htype Hstore]]]].
     injection Hfunc as <-. injection Htype as <-. exact Hstore.
 Qed.
@@ -657,16 +666,21 @@ Qed.
 
 (* Non-vacuity of `linkable`: a concrete store links both modules. *)
 Definition root_inst0 :=
-  Build_moduleinst [read_type; write_type] [0%N; 1%N; 2%N; 3%N] [] [] [] [] [] [].
+  Build_moduleinst [read_type; write_type; arg_byte_type]
+    [0%N; 1%N; 2%N; 3%N; 4%N; 5%N; 6%N; 7%N] [] [] [] [] [] [].
 Definition wc_inst0 :=
-  Build_moduleinst (mod_types wc_module) [2%N; 0%N; 0%N; 4%N; 5%N; 6%N; 7%N; 8%N]
+  Build_moduleinst (mod_types wc_module) [4%N; 0%N; 0%N; 8%N; 9%N; 10%N; 11%N; 12%N]
     [] [] [] [] [] [].
 Definition store0 : store_record :=
   Build_store_record
     [FC_func_native read_type root_inst0 read_code;
      FC_func_native write_type root_inst0 write_code;
+     FC_func_native read_type root_inst0 count_args_code;
+     FC_func_native arg_byte_type root_inst0 arg_byte_code;
      FC_func_native read_type root_inst0 read_code;
      FC_func_native write_type root_inst0 write_code;
+     FC_func_native read_type root_inst0 count_args_code;
+     FC_func_native arg_byte_type root_inst0 arg_byte_code;
      FC_func_native count_type wc_inst0 count_code;
      FC_func_native (Tf [i32_type] []) wc_inst0 emit_code;
      FC_func_native (Tf [i32_type] []) wc_inst0 pad_code;
@@ -679,19 +693,19 @@ End Execution.
 Lemma artifacts_linkable {hfc : host_function_class} {memory : BlockUpdateMemory} :
   @linkable hfc memory root_module wc_module.
 Proof.
-  exists store0, root_inst0, wc_inst0, 0%N, 2%N, 4%N.
+  exists store0, root_inst0, wc_inst0, 0%N, 4%N, 8%N.
   split; [| split; [| split]].
   - split; [reflexivity |].
-    exists [0%N; 1%N], [2%N; 3%N]. split; [reflexivity |]. split.
-    + repeat constructor; try (eexists; reflexivity).
-      unfold root_imports. intros _ Hname. discriminate.
+    exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
+    + repeat constructor; try (eexists; reflexivity);
+        unfold root_imports; intros _ Hname; discriminate.
     + repeat constructor; eexists; split; reflexivity.
   - split; [reflexivity |].
-    exists [2%N; 0%N; 0%N], [4%N; 5%N; 6%N; 7%N; 8%N]. split; [reflexivity |]. split.
+    exists [4%N; 0%N; 0%N], [8%N; 9%N; 10%N; 11%N; 12%N]. split; [reflexivity |]. split.
     + repeat constructor; try (eexists; reflexivity);
         unfold wc_imports; intros Hmodule Hname; discriminate.
     + repeat constructor; eexists; split; reflexivity.
-  - exists 2%N. split; [left; reflexivity | reflexivity].
+  - exists 4%N. split; [left; reflexivity | reflexivity].
   - exists 3%N. split; [left; reflexivity | reflexivity].
 Qed.
 
