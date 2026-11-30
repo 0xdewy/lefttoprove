@@ -4,7 +4,7 @@ Left to Prove is a project to build small Unix utilities in WebAssembly and prov
 
 ## First task
 
-Start with [root](targets/root/SPEC.md), a shared WASI support library for command startup, exit, and byte I/O. The first command should be able to reuse its I/O contracts in its own proof.
+Start with [root](targets/root/SPEC.md), a shared WASI support library for command startup, exit, and byte I/O. The [first byte I/O milestone](targets/root/README.md) includes a runnable stdin-only `cat` and Rocq proofs for its copy loop and the two core Wasm exports it reuses.
 
 ## Prerequisites
 
@@ -19,7 +19,14 @@ Each implementation records the exact versions it uses. The repository scripts u
 
 ## Run and verify
 
-The commands below show the entry points for a future implementation. This initial scaffold contains the task brief and tool wrappers.
+Run the `root` example and replay its proof:
+
+```sh
+printf 'hello\n' | ./targets/root/run.sh
+WASMCERT=/path/to/WasmCert-Rocq ./targets/root/verify.sh
+```
+
+See the [milestone documentation](targets/root/README.md) for the pinned WasmCert build and the proof boundary. The repository also has generic wrappers for individual Wasm artifacts and compiled Rocq libraries:
 
 ```sh
 # Run a command module or component. Arguments go to Wasmtime.

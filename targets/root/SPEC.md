@@ -1,6 +1,6 @@
 # root
 
-**Status:** Open
+**Status:** Open. The [byte I/O milestone](README.md) has checked core-Wasm proofs for I/O forwarding and the stdin-only `cat` loop.
 
 **Target:** A small shared WASI 0.2 support library for WebAssembly commands.
 

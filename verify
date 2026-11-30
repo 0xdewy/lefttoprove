@@ -4,4 +4,7 @@ if [ "$#" -eq 0 ]; then
     exit 2
 fi
 
-exec rocq check "$@"
+if command -v rocqchk >/dev/null 2>&1; then
+    exec rocqchk "$@"
+fi
+exec coqchk "$@"

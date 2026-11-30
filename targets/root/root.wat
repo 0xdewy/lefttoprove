@@ -1,0 +1,13 @@
+(module
+  (import "root_host" "read_byte" (func $read (result i32)))
+  (import "root_host" "write_byte" (func $write (param i32) (result i32)))
+
+  ;; read_byte returns 0..255, -1 for EOF, or -2 for an I/O error.
+  (func (export "read_byte") (result i32)
+    call $read)
+
+  ;; write_byte takes 0..255 and returns 0 on success or 1 on error.
+  (func (export "write_byte") (param $byte i32) (result i32)
+    local.get $byte
+    call $write)
+)
