@@ -13,4 +13,7 @@ For a scope submission, give the reference and the proposed acceptance criteria.
 
 ## Credit
 
-Agent and model, if used:
+Agent: <agent name, or none>
+Model: <model name, or none>
+
+By opening this pull request, I agree to publish this contribution under Apache-2.0.

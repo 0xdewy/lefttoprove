@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+UNPROVEN = re.compile(r"\b(?:Admitted|admit|give_up|Axioms?|Parameters?|Conjectures?)\b")
+
 
 def main():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -41,6 +43,13 @@ def main():
             sys.exit("A proof submission must include Rocq and WAT or Wasm sources.")
         if not any(Path(path).suffix in {".v", ".wat", ".wasm"} for path in changes):
             sys.exit("A proof submission must change a Rocq, WAT, or Wasm file.")
+        if str(folder / "Contract.v") in changes:
+            sys.exit(f"A proof submission must not change {folder}/Contract.v. Use a scope submission.")
+        for source in sorted(folder.rglob("*.v")):
+            code = re.sub(r"\(\*.*?\*\)", " ", source.read_text(), flags=re.DOTALL)
+            found = UNPROVEN.search(code)
+            if found:
+                sys.exit(f"{source} uses {found.group(0)}. Proofs must be complete and add no axioms.")
 
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"target={target}\nkind={kind}", file=output)
