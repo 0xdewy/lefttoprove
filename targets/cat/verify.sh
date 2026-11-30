@@ -29,7 +29,10 @@ case $# in
         ;;
 esac
 # cat reuses the root layer and its proof without changing them.
-cp "$root/Root.v" "$here/Cat.v" "$here/Contract.v" "$work/"
+mkdir "$work/proof" "$work/spec"
+cp "$root/Root.v" "$here/Cat.v" "$work/proof/"
+cp "$root/Contract.v" "$work/spec/RootContract.v"
+cp "$here/Contract.v" "$work/spec/CatContract.v"
 cd "$work"
 
 embed() {
@@ -53,12 +56,13 @@ embed() {
     printf '%s\n' 'From Stdlib Require Import List Strings.Byte.' 'Import ListNotations.'
     embed root.wasm artifact_bytes
     embed cat.wasm cat_bytes
-} > ArtifactBytes.v
+} > proof/ArtifactBytes.v
 
-rocq compile -q -Q . CatSpec Contract.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO ArtifactBytes.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO Root.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO Cat.v
-"$here/../../verify" -silent -Q . CatSpec CatSpec.Contract
-"$here/../../verify" -silent -R "$theories" Wasm -Q . RootIO RootIO.Cat
+set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
+rocq compile -q "$@" spec/RootContract.v
+rocq compile -q "$@" spec/CatContract.v
+rocq compile -q "$@" proof/ArtifactBytes.v
+rocq compile -q "$@" proof/Root.v
+rocq compile -q "$@" proof/Cat.v
+"$here/../../verify" -silent "$@" RootIO.Cat
 printf '%s\n' 'Root I/O and cat proofs checked.'

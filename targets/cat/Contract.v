@@ -1,12 +1,10 @@
 From Stdlib Require Import List Strings.Byte.
+From Specs Require Import RootContract.
 Import ListNotations.
 
 (* Milestone 1: finite trace contract for stdin-only byte copy through the
    root byte I/O interface, one byte per call. *)
-Inductive read_event :=
-| NextByte (value : byte)
-| EndOfInput
-| ReadError.
+Import RootContract.
 
 Inductive copy_outcome :=
 | Copied (stdout : list byte)

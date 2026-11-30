@@ -21,7 +21,9 @@ case $# in
         exit 2
         ;;
 esac
-cp "$here/Root.v" "$here/Contract.v" "$work/"
+mkdir "$work/proof" "$work/spec"
+cp "$here/Root.v" "$work/proof/"
+cp "$here/Contract.v" "$work/spec/RootContract.v"
 cd "$work"
 
 embed() {
@@ -44,11 +46,11 @@ embed() {
 {
     printf '%s\n' 'From Stdlib Require Import List Strings.Byte.' 'Import ListNotations.'
     embed root.wasm artifact_bytes
-} > ArtifactBytes.v
+} > proof/ArtifactBytes.v
 
-rocq compile -q -Q . RootSpec Contract.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO ArtifactBytes.v
-rocq compile -q -R "$theories" Wasm -Q . RootIO Root.v
-"$here/../../verify" -silent -Q . RootSpec RootSpec.Contract
-"$here/../../verify" -silent -R "$theories" Wasm -Q . RootIO RootIO.Root
+set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
+rocq compile -q "$@" spec/RootContract.v
+rocq compile -q "$@" proof/ArtifactBytes.v
+rocq compile -q "$@" proof/Root.v
+"$here/../../verify" -silent "$@" RootIO.Root
 printf '%s\n' 'Root I/O proof checked.'

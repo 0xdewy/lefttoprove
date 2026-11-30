@@ -33,4 +33,4 @@ The script assembles and embeds `root.wasm`, compiles the contract and proof, pr
 
 The model takes the link bindings and individual adapter transitions as hypotheses. The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality, and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
 
-[Contract.v](Contract.v) states the interface's result encoding and what forwarding means. The full WASI 0.2 profile is still open.
+[Contract.v](Contract.v) states the interface result encoding and the `forwards` relation. The assembled-module theorem instantiates `forwards`, and the cat proof uses the same result encoding for the modeled adapter calls. The full WASI 0.2 profile is still open.
