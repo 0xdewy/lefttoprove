@@ -11,7 +11,7 @@ Target: root
 Contribution: proof
 ```
 
-Use `Contribution: scope` when proposing or changing a target's specification. Keep target changes under `targets/<catalogue-id>/`.
+Use `Contribution: scope` when proposing or changing a target's specification. Update `SPEC.md` and, when needed, `Contract.v` or `fixtures.json`. Submit implementation, proof, and replay changes in a separate `proof` pull request. Keep each target submission under `targets/<catalogue-id>/`.
 
 GitHub Actions validates the metadata and runs the target's `verify.sh` for proof submissions in the project's pinned replay environment. A passing check makes a proof ready for review. A reviewer checks the statement, artifact binding, replay, and assumptions before acceptance. Maintainers can use the `proof-in-review` label while reviewing. Apply `proof-accepted` when merging a check-passing proof that satisfies the listed target. The [review queue](https://lefttoprove.com/review/) reflects these GitHub states.
 
@@ -42,3 +42,7 @@ Put the implementation, proof, and reproduction instructions beside the task bri
 Use ordinary shell commands and the pinned tools required by the task. Keep installation separate from replay. Document any additional dependency and its purpose. If the command needs special runtime flags, document the `./run` invocation or supply a small task-local run script.
 
 A partial contribution is welcome. In the pull request, list the properties that replay today and the obligations that remain open. Passing fixtures are compatibility evidence. A verified result also needs a checked theorem and a clear connection to its artifact.
+
+## Licence
+
+This repository is licensed under [Apache-2.0](LICENSE). By opening a pull request, you agree that your contribution is published under the same licence.

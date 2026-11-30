@@ -26,9 +26,16 @@ jobs:
       - name: Validate target and contribution type
         id: submission
         run: python3 .github/scripts/validate-submission.py
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.submission.outputs.kind == 'proof'
       - name: Build replay environment
         if: steps.submission.outputs.kind == 'proof'
-        run: docker build --tag lefttoprove-verifier .github/proof-toolchain
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .github/proof-toolchain
+          tags: lefttoprove-verifier
+          load: true
+          cache-from: type=gha,scope=proof-toolchain
       - name: Replay the target proof
         if: steps.submission.outputs.kind == 'proof'
         env:

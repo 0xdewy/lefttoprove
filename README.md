@@ -38,3 +38,7 @@ rocq compile -Q proof Example proof/Execution.v
 ```
 
 `./verify` checks compiled Rocq libraries. Each target's `verify.sh` should reproduce the artifact when applicable, compile its proof sources, and check the resulting libraries from a clean checkout. See [Contributing](CONTRIBUTING.md) for the proof and replay requirements.
+
+## Licence
+
+[Apache-2.0](LICENSE).

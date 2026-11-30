@@ -1,0 +1,59 @@
+name: Recheck proofs
+
+# Replays every target that has a verify.sh. Runs on main to catch regressions
+# and to refresh the toolchain cache that pull request checks read from.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [".github/**"]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recheck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Recheck proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Test the submission validator
+        run: python3 -m unittest discover -s .github/scripts
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build replay environment
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .github/proof-toolchain
+          tags: lefttoprove-verifier
+          load: true
+          cache-from: type=gha,scope=proof-toolchain
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=proof-toolchain,mode=max' || '' }}
+      - name: Replay every target
+        shell: bash
+        run: |
+          set -o pipefail
+          status=0
+          for script in targets/*/verify.sh; do
+            echo "::group::$script"
+            if git archive HEAD | docker run --rm -i --network none --cap-drop ALL \
+                --security-opt no-new-privileges lefttoprove-verifier \
+                sh -ec 'work=$(mktemp -d); tar -xf - -C "$work"; cd "$work"; exec opam exec -- sh "$1"' \
+                sh "$script"; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::$script failed"
+              status=1
+            fi
+          done
+          exit $status
