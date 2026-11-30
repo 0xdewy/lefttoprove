@@ -7,7 +7,34 @@ import re
 import subprocess
 import sys
 
-UNPROVEN = re.compile(r"\b(?:Admitted|admit|give_up|Axioms?|Parameters?|Conjectures?)\b")
+UNPROVEN = {
+    "Admitted", "admit", "give_up", "Axiom", "Axioms",
+    "Parameter", "Parameters", "Conjecture", "Conjectures",
+}
+ROCQ_TOKENS = re.compile(r'''\(\*|\*\)|"(?:[^"]|"")*"|[\w']+''')
+
+
+def first_unproven_token(source):
+    comment_depth = 0
+    for match in ROCQ_TOKENS.finditer(source):
+        token = match.group()
+        if token == "(*":
+            comment_depth += 1
+        elif token == "*)" and comment_depth:
+            comment_depth -= 1
+        elif comment_depth == 0 and token in UNPROVEN:
+            return token
+    return None
+
+
+def validate_scope(folder, changes):
+    spec = str(folder / "SPEC.md")
+    if spec not in changes:
+        sys.exit(f"A scope submission must change {spec}.")
+    allowed = {spec, str(folder / "Contract.v"), str(folder / "fixtures.json")}
+    for path in changes:
+        if path not in allowed:
+            sys.exit(f"A scope submission may only change SPEC.md, Contract.v, and fixtures.json in {folder}: {path}")
 
 
 def main():
@@ -24,17 +51,17 @@ def main():
     target, kind = targets[0].strip(), kinds[0].strip()
     folder = Path("targets") / target
     changes = subprocess.check_output(
-        ["git", "diff", "--no-renames", "--name-only", "-z", pull["base"]["sha"], "HEAD", "--", "targets/"],
+        ["git", "diff", "--no-renames", "--name-only", "-z", pull["base"]["sha"], "HEAD"],
         text=True,
-    ).rstrip("\0").split("\0")
-    if not all(path.startswith(f"{folder}/") for path in changes):
+    ).split("\0")[:-1]
+    if not changes or not all(path.startswith(f"{folder}/") for path in changes):
         sys.exit(f"Only changes under {folder}/ belong in this target submission.")
     spec = folder / "SPEC.md"
     if not spec.is_file():
         sys.exit(f"Missing {spec}.")
-    if kind == "scope" and str(spec) not in changes:
-        sys.exit(f"A scope submission must change {spec}.")
-    if kind == "proof":
+    if kind == "scope":
+        validate_scope(folder, changes)
+    else:
         if not (folder / "verify.sh").is_file():
             sys.exit(f"Missing {folder}/verify.sh.")
         if not any(folder.rglob("*.v")) or not any(
@@ -46,10 +73,9 @@ def main():
         if str(folder / "Contract.v") in changes:
             sys.exit(f"A proof submission must not change {folder}/Contract.v. Use a scope submission.")
         for source in sorted(folder.rglob("*.v")):
-            code = re.sub(r"\(\*.*?\*\)", " ", source.read_text(), flags=re.DOTALL)
-            found = UNPROVEN.search(code)
+            found = first_unproven_token(source.read_text())
             if found:
-                sys.exit(f"{source} uses {found.group(0)}. Proofs must be complete and add no axioms.")
+                sys.exit(f"{source} uses {found}. Proofs must be complete and add no axioms.")
 
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"target={target}\nkind={kind}", file=output)
