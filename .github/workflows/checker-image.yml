@@ -1,0 +1,56 @@
+name: Publish checker image
+
+# Builds the proof toolchain and pushes it to GHCR, tagged with a hash of
+# .github/proof-toolchain (see `./ltp image-tag`). Pull request checks and
+# `./ltp check` pull this tag instead of building the image.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/proof-toolchain/**"
+      - ".github/workflows/checker-image.yml"
+      - "ltp"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: checker-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and push checker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Compute image tag
+        id: tag
+        run: echo "tag=$(sh ltp image-tag)" >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The base image, rocq/rocq-prover, is published for linux/amd64 only.
+      # Arm machines run this image under emulation.
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .github/proof-toolchain
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/bloom-directory/lefttoprove-checker:${{ steps.tag.outputs.tag }}
+            ghcr.io/bloom-directory/lefttoprove-checker:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Left to Prove proof checker (Rocq 9.0.1, WasmCert-Rocq, wasm-tools)
+          cache-from: type=gha,scope=proof-toolchain
+          cache-to: type=gha,scope=proof-toolchain,mode=max

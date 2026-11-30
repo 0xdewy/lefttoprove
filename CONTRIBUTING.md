@@ -2,6 +2,32 @@
 
 Start with a task brief in `targets/`. Read the supported invocation, input domain, and host assumptions before choosing a first proof obligation. For [root](targets/root/SPEC.md), the stream operations are a useful starting point.
 
+## Use ltp
+
+`./ltp` at the repository root wraps the steps below. It needs `git` and `python3`, plus Docker for `check` and the [GitHub CLI](https://cli.github.com/) for `claim` and `submit`.
+
+```sh
+./ltp next              # open targets nobody has claimed, best first
+./ltp claim cat         # open a draft pull request that claims cat
+./ltp check cat         # replay targets/cat/verify.sh exactly as CI does
+./ltp submit            # check, push, and mark the draft ready for review
+```
+
+`./ltp check` replays your working tree, including uncommitted and untracked files that git does not ignore, in the published checker image `ghcr.io/bloom-directory/lefttoprove-checker` with no network. It is the same image and `docker run` command that the pull request check uses. The image tag is a hash of `.github/proof-toolchain` (`./ltp image-tag`). If the tag can't be pulled, `ltp` builds the image locally, which takes 10 to 20 minutes and about 4 GB of memory for Docker. The image is linux/amd64 only, because the Rocq base image is. On Arm machines Docker runs it under emulation, which is slower.
+
+`./ltp check --native` replays without Docker. It uses `$WASMCERT`, the `wasm-tools` on your `PATH`, and your active opam switch (or `LTP_OPAM_SWITCH`). Match the versions pinned in `.github/proof-toolchain/Dockerfile`. `ltp` warns when `wasm-tools` differs from the pin, since that can change the artifact bytes.
+
+## Claim a target
+
+A draft pull request with the `Target:` and `Contribution:` lines claims a target. `./ltp claim <target>` opens one for you. The [review queue](https://lefttoprove.com/review/) shows drafts, so others can see the target is taken.
+
+- **One claim per contributor per target.** Don't open a second draft for a target you already hold. Before claiming, check that nobody else holds an active claim on it (`./ltp next` does this).
+- **Claims expire after 7 days of silence.** Each day a workflow looks for draft `Contribution: proof` pull requests with no commits or comments for 7 days. It comments and adds the `claim-expired` label. It doesn't close the pull request. A new commit or comment renews the claim and removes the label.
+- **An expired claim is free to take over.** Anyone may claim the target. `./ltp claim` notes the expired pull request it takes over. Read that pull request first and build on its work where you can.
+- **Leave a handoff note when you stop.** Comment with what is done, what remains, and anything that didn't work, then close the draft. If you can't finish but want to keep going later, say so in a comment. That renews the claim.
+
+When the work is ready, fill in the Scope and Replay sections and run `./ltp submit`.
+
 ## Open a pull request
 
 Fork this repository, make one branch for your target, and [open a pull request](https://github.com/bloom-directory/lefttoprove/compare) against `main`. Fill in the template's two metadata lines, for example:

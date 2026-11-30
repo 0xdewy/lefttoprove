@@ -1,0 +1,362 @@
+#!/bin/sh
+# ltp: pick, claim, check and submit Left to Prove targets.
+# Needs git and python3. `check` needs Docker (or Rocq for --native);
+# `claim` and `submit` need the GitHub CLI (gh).
+set -eu
+
+UPSTREAM=bloom-directory/lefttoprove
+SITE=${LTP_SITE:-https://lefttoprove.com}
+IMAGE_REPO=${LTP_IMAGE_REPO:-ghcr.io/bloom-directory/lefttoprove-checker}
+WASM_TOOLS_PIN=1.252.0
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+die() { printf 'ltp: %s\n' "$*" >&2; exit 1; }
+note() { printf 'ltp: %s\n' "$*" >&2; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required${2:+ ($2)}"; }
+
+usage() {
+    cat <<'EOF'
+Usage: ./ltp <command> [options]
+
+  next [--all]                 List open targets nobody has claimed and
+                               print the best next one.
+  claim <target> [--scope] [--dry-run]
+                               Open a draft pull request that claims the
+                               target (Contribution: proof, or scope).
+  check [target] [--native]    Replay targets/<target>/verify.sh exactly as
+                               CI does, from the working tree. --native uses
+                               $WASMCERT and the local opam switch instead
+                               of the checker image.
+  submit [--no-check] [--dry-run]
+                               Push, check, and mark the draft pull request
+                               for this branch ready for review.
+  image-tag                    Print the checker image tag for this tree.
+
+Environment:
+  LTP_IMAGE        Use this checker image instead of the published one.
+  LTP_OPAM_SWITCH  opam switch for --native (default: the active one).
+  WASMCERT         Built WasmCert-Rocq checkout for --native.
+  LTP_AGENT, LTP_MODEL  Credit lines for `claim` (default: none).
+EOF
+}
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@" | cut -d' ' -f1
+    else shasum -a 256 "$@" | cut -d' ' -f1
+    fi
+}
+
+# The tag is a hash of the files in .github/proof-toolchain, so CI and
+# contributors agree on it without asking a registry.
+image_tag() {
+    (
+        cd "$root/.github/proof-toolchain"
+        find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+            printf '%s  %s\n' "$(sha256 "$f")" "$f"
+        done
+    ) | sha256 | cut -c1-16 | sed 's/^/sha256-/'
+}
+
+fetch() { curl --fail --silent --show-error --location --retry 2 "$1"; }
+
+# Prints one line per catalogue target: name status starter seeds claim
+# where claim is "-" or "#N[:expired][:draft]" for the newest open PR.
+board() {
+    need curl
+    need python3
+    tmp=$(mktemp -d)
+    fetch "$SITE/catalogue.json" > "$tmp/catalogue.json" || die "could not fetch $SITE/catalogue.json"
+    fetch "$SITE/api/reviews" > "$tmp/reviews.json" || die "could not fetch $SITE/api/reviews"
+    python3 - "$tmp/catalogue.json" "$tmp/reviews.json" <<'EOF'
+import json, re, sys
+catalogue = json.load(open(sys.argv[1]))
+pulls = json.load(open(sys.argv[2])).get("pulls", [])
+claims = {}
+for pull in pulls:
+    if pull.get("state") != "open":
+        continue
+    match = re.search(r"^Target:[ \t]*([a-z0-9-]+)[ \t]*$", pull.get("body") or "", re.M)
+    if not match:
+        continue
+    labels = {l["name"] if isinstance(l, dict) else l for l in pull.get("labels", [])}
+    tag = f"#{pull['number']}"
+    if "claim-expired" in labels:
+        tag += ":expired"
+    if pull.get("draft"):
+        tag += ":draft"
+    tag += "@" + (pull.get("user") or {}).get("login", "?")
+    claims.setdefault(match.group(1), []).append(tag)
+for target in catalogue:
+    name = target["name"]
+    print(name, target.get("status", "?"), "1" if target.get("starter") else "0",
+          target.get("seeds") or 0, ",".join(claims.get(name, [])) or "-")
+EOF
+    rm -rf "$tmp"
+}
+
+cmd_next() {
+    all=0
+    for arg; do
+        case $arg in
+            --all) all=1 ;;
+            *) die "next: unknown option $arg" ;;
+        esac
+    done
+    rows=$(board)
+    # A target is free if every open PR on it has an expired claim.
+    free=$(printf '%s\n' "$rows" | while read -r name status starter seeds claim; do
+        case $status in (open|needs-spec) ;; (*) continue ;; esac
+        busy=0
+        if [ "$claim" != - ]; then
+            for c in $(printf '%s' "$claim" | tr ',' ' '); do
+                case $c in (*:expired*) ;; (*) busy=1 ;; esac
+            done
+        fi
+        [ "$busy" = 1 ] && continue
+        rank=2
+        [ "$status" = open ] && rank=1
+        [ "$status" = open ] && [ -f "$root/targets/$name/Contract.v" ] && rank=0
+        printf '%s %s %s %s %s %s\n' "$rank" "$((1 - starter))" "$seeds" "$name" "$status" "$claim"
+    done | sort -k1,1n -k2,2n -k3,3nr -k4,4)
+    [ -n "$free" ] || die "every open target has an active claim"
+    if [ "$all" = 1 ]; then limit=100000; else limit=10; fi
+    printf '%-10s %-11s %6s  %s\n' TARGET STATUS SEEDS NOTE
+    printf '%s\n' "$free" | head -n "$limit" | while read -r rank notstarter seeds name status claim; do
+        n=
+        [ "$rank" = 0 ] && n="Contract.v in repo"
+        [ "$status" = needs-spec ] && n="needs a scope PR first"
+        [ "$claim" != - ] && n="${n:+$n; }expired claim $claim"
+        printf '%-10s %-11s %6s  %s\n' "$name" "$status" "$seeds" "$n"
+    done
+    best=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f4)
+    best_status=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f5)
+    kind=
+    if [ "$best_status" = needs-spec ] || [ ! -f "$root/targets/$best/Contract.v" ]; then kind=" --scope"; fi
+    printf '\nNext: %s  (brief: %s/briefs/%s.txt)\n' "$best" "$SITE" "$best"
+    printf 'Claim it with: ./ltp claim %s%s\n' "$best" "$kind"
+}
+
+cmd_claim() {
+    target= kind=proof dry=0
+    for arg; do
+        case $arg in
+            --scope) kind=scope ;;
+            --proof) kind=proof ;;
+            --dry-run) dry=1 ;;
+            -*) die "claim: unknown option $arg" ;;
+            *) [ -z "$target" ] || die "claim: one target at a time"; target=$arg ;;
+        esac
+    done
+    [ -n "$target" ] || die "usage: ./ltp claim <target> [--scope] [--dry-run]"
+    printf '%s' "$target" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || die "bad target id: $target"
+    need git
+    need gh "https://cli.github.com/"
+    me=$(gh api user --jq .login) || die "run gh auth login first"
+
+    line=$(board | awk -v t="$target" '$1 == t') || true
+    [ -n "$line" ] || die "$target is not in $SITE/catalogue.json"
+    set -- $line
+    status=$2 claim=$5
+    case $status in open|needs-spec) ;; *) die "$target is $status, not open" ;; esac
+    if [ "$status" = needs-spec ] && [ "$kind" = proof ]; then
+        die "$target needs a scope first: ./ltp claim $target --scope"
+    fi
+    handoff=
+    if [ "$claim" != - ]; then
+        for c in $(printf '%s' "$claim" | tr ',' ' '); do
+            num=${c%%[:@]*} who=${c##*@}
+            if [ "$who" = "$me" ]; then
+                die "you already hold $num on $target (one claim per contributor per target)"
+            fi
+            case $c in
+                *:expired*) handoff="${handoff:+$handoff, }$num" ;;
+                *) die "$target is claimed by $who in $num. Pick another (./ltp next) or ask on that PR." ;;
+            esac
+        done
+    fi
+
+    branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
+    # Reuse the current branch only when it is already about this target.
+    case $branch in
+        *"$target"*) newbranch=0 ;;
+        *) branch="$target-$kind" newbranch=1 ;;
+    esac
+    origin=$(git -C "$root" remote get-url origin)
+    owner=$(printf '%s\n' "$origin" | sed -E 's#^(git@github\.com:|https://github\.com/|ssh://git@github\.com/)##; s#/.*##')
+    agent=${LTP_AGENT:-none} model=${LTP_MODEL:-none}
+    body=$(cat <<EOF
+Target: $target
+Contribution: $kind
+
+## Scope
+
+Claimed with \`./ltp claim\`. Work in progress.${handoff:+
+
+Takes over the expired claim in $handoff.}
+
+## Replay
+
+To be filled in before \`./ltp submit\`.
+
+## Credit
+
+Agent: $agent
+Model: $model
+
+By opening this pull request, I agree to publish this contribution under Apache-2.0.
+EOF
+)
+    title="Claim $target ($kind)"
+    if [ "$dry" = 1 ]; then
+        printf 'Would create branch %s from origin/main: %s\n' "$branch" "$([ "$newbranch" = 1 ] && echo yes || echo "no, using the current branch")"
+        printf 'Would push %s to origin (%s) and open a draft PR on %s, head %s:%s\n' "$branch" "$owner" "$UPSTREAM" "$owner" "$branch"
+        printf 'Title: %s\n---\n%s\n' "$title" "$body"
+        return
+    fi
+    if [ "$newbranch" = 1 ]; then
+        git -C "$root" fetch --quiet origin main
+        git -C "$root" switch --quiet -c "$branch" origin/main
+    fi
+    if [ "$(git -C "$root" rev-list --count origin/main..HEAD 2>/dev/null || echo 0)" = 0 ]; then
+        git -C "$root" commit --quiet --allow-empty -m "Claim $target ($kind)"
+    fi
+    git -C "$root" push --quiet -u origin "HEAD:$branch"
+    printf '%s\n' "$body" | gh pr create --repo "$UPSTREAM" --draft --base main \
+        --head "$owner:$branch" --title "$title" --body-file -
+    note "claimed $target. Push or comment at least weekly to keep the claim; see CONTRIBUTING.md."
+}
+
+# Infer the target from the files this branch changes.
+infer_target() {
+    base=$(git -C "$root" merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+    t=$( { git -C "$root" diff --name-only "$base"; git -C "$root" ls-files --others --exclude-standard; } \
+        | sed -n 's#^targets/\([^/]*\)/.*#\1#p' | sort -u)
+    count=$(printf '%s' "$t" | grep -c . || true)
+    case $count in
+        1) printf '%s\n' "$t" ;;
+        0) die "no changed target found; name one: ./ltp check <target>" ;;
+        *) die "changes touch several targets ($(echo $t)); name one: ./ltp check <target>" ;;
+    esac
+}
+
+# Stream the working tree as CI would see it after a commit: tracked and
+# untracked files, minus ignored ones and deleted ones. No commit needed.
+tree_tar() {
+    cd "$root"
+    git ls-files -z --cached --others --exclude-standard \
+        | python3 -c 'import os,sys; sys.stdout.write("".join(p+"\0" for p in sys.stdin.read().split("\0") if p and os.path.lexists(p)))' \
+        | if tar --version 2>/dev/null | grep -q bsdtar; then
+            COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -T - -cf -
+        else
+            tar --null -T - -cf -
+        fi
+}
+
+ensure_image() {
+    if [ -n "${LTP_IMAGE:-}" ]; then printf '%s\n' "$LTP_IMAGE"; return; fi
+    image="$IMAGE_REPO:$(image_tag)"
+    if docker image inspect "$image" >/dev/null 2>&1; then printf '%s\n' "$image"; return; fi
+    note "pulling $image"
+    if docker pull --platform linux/amd64 "$image" >&2; then printf '%s\n' "$image"; return; fi
+    note "could not pull $image; building it locally (10 to 20 minutes, needs about 4 GB for Docker)"
+    docker build --platform linux/amd64 -t "$image" "$root/.github/proof-toolchain" >&2 || die "image build failed"
+    printf '%s\n' "$image"
+}
+
+cmd_check() {
+    target= native=0
+    for arg; do
+        case $arg in
+            --native) native=1 ;;
+            -*) die "check: unknown option $arg" ;;
+            *) target=$arg ;;
+        esac
+    done
+    need git
+    need python3
+    [ -n "$target" ] || target=$(infer_target)
+    [ -f "$root/targets/$target/verify.sh" ] || die "targets/$target/verify.sh does not exist"
+    if [ "$native" = 1 ]; then
+        : "${WASMCERT:?Set WASMCERT to the built WasmCert-Rocq checkout (see targets/root/README.md)}"
+        need wasm-tools
+        v=$(wasm-tools --version | cut -d' ' -f2)
+        [ "$v" = "$WASM_TOOLS_PIN" ] || note "warning: wasm-tools $v, CI pins $WASM_TOOLS_PIN; artifact bytes may differ"
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        tree_tar | (cd "$work" && tar -xf -)
+        note "replaying targets/$target/verify.sh natively in a clean copy of the working tree"
+        cd "$work"
+        if [ -n "${LTP_OPAM_SWITCH:-}" ]; then
+            opam exec --switch="$LTP_OPAM_SWITCH" -- sh "targets/$target/verify.sh"
+        elif [ -n "${OPAM_SWITCH_PREFIX:-}" ]; then
+            sh "targets/$target/verify.sh"
+        else
+            need opam
+            opam exec -- sh "targets/$target/verify.sh"
+        fi
+        return
+    fi
+    need docker
+    image=$(ensure_image)
+    note "replaying targets/$target/verify.sh in $image (no network)"
+    # The docker run line matches .github/workflows/verify.yml.
+    tree_tar | docker run --rm -i --platform linux/amd64 --network none --cap-drop ALL \
+        --security-opt no-new-privileges "$image" \
+        sh -ec 'work=$(mktemp -d); tar -xf - -C "$work"; cd "$work"; exec opam exec -- sh "$1"' \
+        sh "targets/$target/verify.sh"
+}
+
+cmd_submit() {
+    check=1 dry=0
+    for arg; do
+        case $arg in
+            --no-check) check=0 ;;
+            --dry-run) dry=1 ;;
+            *) die "submit: unknown option $arg" ;;
+        esac
+    done
+    need git
+    need gh "https://cli.github.com/"
+    branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
+    pr=$(gh pr view "$branch" --repo "$UPSTREAM" --json number,isDraft,body \
+        --jq '"\(.number) \(.isDraft)"') || die "no pull request for branch $branch; run ./ltp claim <target>"
+    set -- $pr
+    number=$1 draft=$2
+    body=$(gh pr view "$number" --repo "$UPSTREAM" --json body --jq .body)
+    target=$(printf '%s\n' "$body" | sed -n 's/^Target:[ 	]*\([a-z0-9-]*\)[ 	]*$/\1/p' | head -n 1)
+    kind=$(printf '%s\n' "$body" | sed -n 's/^Contribution:[ 	]*\([a-z]*\)[ 	]*$/\1/p' | head -n 1)
+    [ -n "$target" ] && [ -n "$kind" ] || die "PR #$number has no Target:/Contribution: lines"
+    if printf '%s\n' "$body" | grep -q 'To be filled in before'; then
+        note "warning: PR #$number still has the claim placeholder; edit the Scope and Replay sections"
+    fi
+    if [ -n "$(git -C "$root" status --porcelain)" ]; then
+        die "commit your changes first (git status is not clean)"
+    fi
+    if [ "$check" = 1 ] && [ "$kind" = proof ]; then
+        "$root/ltp" check "$target"
+    fi
+    if [ "$dry" = 1 ]; then
+        printf 'Would push %s and mark #%s (%s, %s, draft=%s) ready for review\n' "$branch" "$number" "$target" "$kind" "$draft"
+        return
+    fi
+    git -C "$root" push --quiet origin "HEAD:$branch"
+    if [ "$draft" = true ]; then
+        gh pr ready "$number" --repo "$UPSTREAM"
+    else
+        note "#$number is already ready for review; pushed $branch"
+    fi
+}
+
+[ $# -gt 0 ] || { usage >&2; exit 2; }
+command=$1
+shift
+case $command in
+    next) cmd_next "$@" ;;
+    claim) cmd_claim "$@" ;;
+    check) cmd_check "$@" ;;
+    submit) cmd_submit "$@" ;;
+    image-tag) image_tag ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
