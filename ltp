@@ -68,8 +68,8 @@ fetch() { curl --fail --silent --show-error --location --retry 2 "$1"; }
 # obligation has a Rocq statement).
 #
 # Each open PR is #number[:expired][:draft][+obligation]@login. A PR with an
-# Obligation: line naming one of the target's obligations claims only that
-# milestone; any other PR claims the whole target.
+# Obligation: line naming a milestone of the target, listed in the catalogue
+# or not yet, claims only that milestone; any other PR claims the whole target.
 board() (
     need curl
     need python3
@@ -90,7 +90,6 @@ board() (
 import json, re, sys
 catalogue = json.load(open(sys.argv[1]))
 pulls = json.load(open(sys.argv[2])).get("pulls", [])
-ids = {t["name"]: {o["id"] for o in t.get("obligations", [])} for t in catalogue}
 claims = {}
 for pull in pulls:
     if pull.get("state") != "open":
@@ -107,7 +106,9 @@ for pull in pulls:
         tag += ":expired"
     if pull.get("draft"):
         tag += ":draft"
-    if len(obligation) == 1 and obligation[0] in ids.get(target, ()):
+    # A milestone claim narrows the lease, even for a milestone the catalogue
+    # doesn't list yet: a scope claim registers it.
+    if len(obligation) == 1 and obligation[0].startswith(target + "."):
         tag += "+" + obligation[0]
     tag += "@" + (pull.get("user") or {}).get("login", "?")
     claims.setdefault(target, []).append(tag)

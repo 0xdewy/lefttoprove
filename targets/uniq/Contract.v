@@ -6,7 +6,8 @@ Import ListNotations.
    root's read_byte and writing through root's write_byte, one byte per
    call. This file is the whole statement a proof is accepted against.
    Every name a proof must satisfy is defined here, so a submission
-   supplies only the artifact bytes and a proof of `accepted`. *)
+   supplies only the artifact bytes and a proof of each milestone's
+   statement, such as `adjacent`. *)
 
 (** * Line-level specification *)
 

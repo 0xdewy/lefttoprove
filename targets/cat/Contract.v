@@ -6,7 +6,8 @@ Import ListNotations RootContract.
 (* Milestone 1: stdin-only byte copy through the root byte I/O interface,
    one byte per call. This file is the whole statement a proof is accepted
    against. Every name it mentions is defined here or in RootContract, so a
-   submission supplies only the artifact bytes and a proof of `accepted`. *)
+   submission supplies only the artifact bytes and a proof of each milestone's
+   statement, such as `copy`. *)
 
 Inductive copy_outcome :=
 | Copied (stdout : list Byte.byte)

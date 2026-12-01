@@ -7,7 +7,8 @@ Import ListNotations RootContract.
    interfaces, one byte per call. This file is the whole statement a proof
    is accepted against. Every name it mentions is defined here or in
    RootContract, so a submission supplies only the artifact bytes and a
-   proof of `accepted`. *)
+   proof of each milestone's
+   statement, such as `lines`. *)
 
 (* The bytes through the `limit`th LF, or all of the input if it has fewer
    LF bytes. *)

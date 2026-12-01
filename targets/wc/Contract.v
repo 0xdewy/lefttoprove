@@ -5,7 +5,8 @@ Import ListNotations.
 (* The wc milestone: stdin-only `wc -l -c`, counted through root's
    byte-at-a-time read_byte. This file is the whole statement a proof is
    accepted against. Every name a proof must satisfy is defined here, so a
-   submission supplies only the artifact bytes and a proof of `accepted`. *)
+   submission supplies only the artifact bytes and a proof of each milestone's
+   statement, such as `count`. *)
 
 Definition counts (input : list Byte.byte) : nat * nat :=
   (List.length (List.filter (Byte.eqb Byte.x0a) input), List.length input).

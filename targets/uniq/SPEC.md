@@ -6,13 +6,13 @@ The first profile is `uniq` with no options in the C locale, reading stdin and w
 
 ## First milestone: deduplicating through root
 
-A submission is accepted when this theorem replays, with exactly this type:
+The `uniq.adjacent` milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
 Theorem adjacent_accepted : UniqContract.adjacent root_bytes uniq_bytes.
 ```
 
-`root_bytes` is the assembled `targets/root/root.wat` and `uniq_bytes` is the submitted `uniq.wasm`. `accepted` is closed: [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. It says:
+`root_bytes` is the assembled `targets/root/root.wat` and `uniq_bytes` is the submitted `uniq.wasm`. `adjacent` is closed, and so is `accepted`, the conjunction of uniq's milestones in [milestones.json](milestones.json): [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. It says:
 
 - **Decoding.** WasmCert decodes both artifacts.
 - **Interface.** `uniq.wasm` exports a function `uniq` with no parameters and no results. It reads stdin by importing `root.read_byte` and writes stdout by importing `root.write_byte`.
@@ -41,7 +41,7 @@ Reading and writing one byte per call through root makes every split of the inpu
 ## Checked by fixtures, not by the theorem
 
 - The `_start` entry point that runs `uniq` as a command.
-- Read and write errors and the error exit.
+- Nothing checks read and write errors or the error exit yet. There's no fixture for them, and a read error traps (Wasmtime exits with 134) instead of exiting with 1. The `uniq.exit` milestone (#33) scopes this.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 
 The output must match the pinned GNU reference on the [fixtures](https://lefttoprove.com/bundles/uniq.json).

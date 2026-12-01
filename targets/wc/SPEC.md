@@ -6,13 +6,13 @@ The first profile is stdin-only `wc -l -c` in the C locale, with stdin connected
 
 ## First milestone: counting through root
 
-A submission is accepted when this theorem replays, with exactly this type:
+The `wc.count` milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
 Theorem count_accepted : WcContract.count root_bytes wc_bytes.
 ```
 
-`root_bytes` is the assembled `targets/root/root.wat` and `wc_bytes` is the submitted `wc.wasm`. `accepted` is closed: [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. It says:
+`root_bytes` is the assembled `targets/root/root.wat` and `wc_bytes` is the submitted `wc.wasm`. `count` is closed, and so is `accepted`, the conjunction of wc's milestones in [milestones.json](milestones.json): [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. It says:
 
 - **Decoding.** WasmCert decodes both artifacts.
 - **Interface.** `wc.wasm` exports a function `count` with no parameters that returns two `i32` values, the line count and then the byte count. It reads stdin by importing `root.read_byte`.
@@ -32,7 +32,7 @@ Reading one byte per call through root makes every split of the input into reads
 ## Checked by fixtures, not by the theorem
 
 - The `_start` shim that calls `count`, renders the two fields as `"%7d %7d\n"` and writes them through `root.write_byte`.
-- Read errors and the error exit.
+- Nothing checks read errors or the error exit yet. There's no fixture for them, and a read error traps (Wasmtime exits with 134) instead of exiting with 1. The `wc.exit` milestone (#32) scopes this.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 
 The rendered output must match the pinned GNU reference on the [fixtures](https://lefttoprove.com/bundles/wc.json). Proving the rendering in Rocq is welcome, as a later milestone.
