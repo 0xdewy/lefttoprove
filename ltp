@@ -206,6 +206,7 @@ cmd_claim() {
     esac
     origin=$(git -C "$root" remote get-url origin)
     owner=$(printf '%s\n' "$origin" | sed -E 's#^(git@github\.com:|https://github\.com/|ssh://git@github\.com/)##; s#/.*##')
+    upstream=$(upstream_remote)
     agent=${LTP_AGENT:-none} model=${LTP_MODEL:-none}
     body=$(cat <<EOF
 Target: $target
@@ -231,16 +232,16 @@ EOF
 )
     title="Claim $target ($kind)"
     if [ "$dry" = 1 ]; then
-        printf 'Would create branch %s from origin/main: %s\n' "$branch" "$([ "$newbranch" = 1 ] && echo yes || echo "no, using the current branch")"
+        printf 'Would create branch %s from %s/main: %s\n' "$branch" "$upstream" "$([ "$newbranch" = 1 ] && echo yes || echo "no, using the current branch")"
         printf 'Would push %s to origin (%s) and open a draft PR on %s, head %s:%s\n' "$branch" "$owner" "$UPSTREAM" "$owner" "$branch"
         printf 'Title: %s\n---\n%s\n' "$title" "$body"
         return
     fi
     if [ "$newbranch" = 1 ]; then
-        git -C "$root" fetch --quiet origin main
-        git -C "$root" switch --quiet -c "$branch" origin/main
+        git -C "$root" fetch --quiet "$upstream" main
+        git -C "$root" switch --quiet --no-track -c "$branch" "$upstream/main"
     fi
-    if [ "$(git -C "$root" rev-list --count origin/main..HEAD 2>/dev/null || echo 0)" = 0 ]; then
+    if [ "$(git -C "$root" rev-list --count "$upstream/main"..HEAD 2>/dev/null || echo 0)" = 0 ]; then
         git -C "$root" commit --quiet --allow-empty -m "Claim $target ($kind)"
     fi
     git -C "$root" push --quiet -u origin "HEAD:$branch"
@@ -249,9 +250,25 @@ EOF
     note "claimed $target. Push or comment at least weekly to keep the claim; see CONTRIBUTING.md."
 }
 
+# The remote that points at $UPSTREAM, for example `upstream` in a clone made
+# with `gh repo fork --clone`, or origin when it is the upstream itself.
+# Branching from it keeps claims current without syncing the fork's main.
+upstream_remote() {
+    for r in $(git -C "$root" remote); do
+        url=$(git -C "$root" remote get-url "$r")
+        case ${url%.git} in
+            git@github.com:$UPSTREAM|https://github.com/$UPSTREAM|ssh://git@github.com/$UPSTREAM)
+                printf '%s\n' "$r"
+                return
+                ;;
+        esac
+    done
+    printf '%s\n' origin
+}
+
 # Infer the target from the files this branch changes.
 infer_target() {
-    base=$(git -C "$root" merge-base HEAD origin/main 2>/dev/null || echo HEAD)
+    base=$(git -C "$root" merge-base HEAD "$(upstream_remote)/main" 2>/dev/null || echo HEAD)
     t=$( { git -C "$root" diff --name-only "$base"; git -C "$root" ls-files --others --exclude-standard; } \
         | sed -n 's#^targets/\([^/]*\)/.*#\1#p' | sort -u)
     count=$(printf '%s' "$t" | grep -c . || true)
