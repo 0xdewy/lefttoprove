@@ -429,6 +429,25 @@ cmd_check() {
         sh "targets/$target/verify.sh"
 }
 
+# How gh names the pull request head for a branch that `submit` pushes to
+# origin: the bare branch when origin is the upstream itself, and
+# owner:branch when origin is a fork. A bare branch name only matches
+# branches in the upstream repository.
+pr_head() {
+    url=$(git -C "$root" remote get-url origin)
+    url=${url%.git}
+    case $url in
+        git@github.com:$UPSTREAM|https://github.com/$UPSTREAM|ssh://git@github.com/$UPSTREAM)
+            printf '%s\n' "$1"
+            ;;
+        *)
+            owner=${url%/*}
+            owner=${owner##*[/:]}
+            printf '%s:%s\n' "$owner" "$1"
+            ;;
+    esac
+}
+
 cmd_submit() {
     check=1 dry=0
     for arg; do
@@ -441,7 +460,7 @@ cmd_submit() {
     need git
     need gh "https://cli.github.com/"
     branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
-    pr=$(gh pr view "$branch" --repo "$UPSTREAM" --json number,isDraft,body \
+    pr=$(gh pr view "$(pr_head "$branch")" --repo "$UPSTREAM" --json number,isDraft,body \
         --jq '"\(.number) \(.isDraft)"') || die "no pull request for branch $branch; run ./ltp claim <target>"
     set -- $pr
     number=$1 draft=$2
