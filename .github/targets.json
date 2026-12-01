@@ -9,10 +9,6 @@
       "sources": ["targets/root"],
       "proof": "Root",
       "statement": "Specs.RootContract.accepted",
-      "scope": {
-        "summary": "The four core Wasm exports forward byte I/O and indexed argument calls to the modeled host. The contract does not cover process exit, directory preopens, or the WASI adapter.",
-        "specification": "targets/root/SPEC.md#first-milestone-byte-io-and-argument-forwarding"
-      },
       "artifacts": [
         {"name": "artifact_bytes", "wat": "targets/root/root.wat"}
       ]
@@ -25,10 +21,6 @@
       "sources": ["targets/root", "targets/cat"],
       "proof": "Cat",
       "statement": "Specs.CatContract.accepted",
-      "scope": {
-        "summary": "The copy export has a returning execution with the expected output prefix and status for each modeled byte I/O trace. The contract does not cover every execution, _start, or the WASI adapter.",
-        "specification": "targets/cat/SPEC.md#first-milestone-copying-through-root"
-      },
       "artifacts": [
         {"name": "artifact_bytes", "wat": "targets/root/root.wat"},
         {"name": "cat_bytes", "wat": "targets/cat/cat.wat"}
@@ -42,10 +34,6 @@
       "sources": ["targets/root", "targets/head"],
       "proof": "Head",
       "statement": "Specs.HeadContract.accepted",
-      "scope": {
-        "summary": "The head export reads the line count from argv and writes the requested prefix for supported counts below 2^31 under successful byte I/O. The contract also specifies the export's usage-error behavior.",
-        "specification": "targets/head/SPEC.md#first-milestone-the-line-count-from-argv"
-      },
       "artifacts": [
         {"name": "artifact_bytes", "wat": "targets/root/root.wat"},
         {"name": "head_bytes", "wat": "targets/head/head.wat"}
@@ -58,10 +46,6 @@
       "sources": ["targets/wc"],
       "proof": "Wc",
       "statement": "Specs.WcContract.accepted",
-      "scope": {
-        "summary": "Under the modeled stdin reader, the count export returns unsigned LF and byte counts for inputs shorter than 2^32 bytes. The contract does not cover decimal output, _start, or the WASI adapter.",
-        "specification": "targets/wc/SPEC.md#first-milestone-counting-through-root"
-      },
       "artifacts": [
         {"name": "root_bytes", "wat": "targets/root/root.wat"},
         {"name": "wc_bytes", "wat": "targets/wc/wc.wat"}
@@ -74,10 +58,6 @@
       "sources": ["targets/uniq"],
       "proof": "Uniq",
       "statement": "Specs.UniqContract.accepted",
-      "scope": {
-        "summary": "Under successful byte I/O, the uniq export writes one LF-terminated line per adjacent run, for lines shorter than 2^20 bytes. The contract does not cover _start or the WASI adapter.",
-        "specification": "targets/uniq/SPEC.md#first-milestone-deduplicating-through-root"
-      },
       "artifacts": [
         {"name": "root_bytes", "wat": "targets/root/root.wat"},
         {"name": "uniq_bytes", "wat": "targets/uniq/uniq.wat"}

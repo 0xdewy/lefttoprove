@@ -347,7 +347,6 @@ def write_bundle(destination, revision, image_id, config, reports):
             "statement": target["statement"],
             "theorem": f"{config['namespace']}.{target['proof']}.artifact_accepted",
             "contracts": target["contracts"],
-            "scope": target.get("scope"),
             "wasm_tools": report["wasm_tools"],
             "assumptions": report["axioms"],
             "artifacts": [

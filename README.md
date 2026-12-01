@@ -74,10 +74,9 @@ A maintainer reviews and merges submissions. Before merging a registered proof, 
 uploads a `proof-replay-bundle` on `main` when every registered target passes. The
 bundle contains the exact `.wasm` files the checker used. Its
 `manifest.json` records the commit, checker image, contract statements,
-scope, assumptions, and artifact hashes. Every entry in `.github/targets.json`
-is included automatically. Use the optional `scope` object to summarize the
-checked claim and link to its specification at the same repository revision.
-Each statement covers a milestone or a full profile as defined by its contract.
+assumptions, and artifact hashes. Every entry in `.github/targets.json`
+is included automatically. See each target's `SPEC.md` for the scope of
+its registered contract.
 
 [Left to Prove](https://lefttoprove.com/proofs/) links to successful
 main-branch replay bundles. For a fresh main-branch bundle, run
