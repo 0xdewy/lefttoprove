@@ -131,10 +131,23 @@ class BundleTests(unittest.TestCase):
                 accept["bundle_target"](self.target, {**self.report, "wasm": wasm})
 
 
+def milestone(target, statement):
+    return {"id": f"{target}.{statement}", "statement": statement,
+            "theorem": f"{statement}_accepted", "requires": []}
+
+
 class GenerationTests(unittest.TestCase):
+    # The targets' build settings come from targets.json, but their
+    # milestones are fixed here. Contributors add and retire milestones
+    # through scope pull requests, which can't change these tests, so the
+    # tests mustn't depend on the current milestones.json files. Recheck
+    # proofs checks every real target against its own files.
     def setUp(self):
         self.config = accept["load_config"](REPO)
         self.cat = self.config["targets"]["cat"]
+        self.cat["milestones"] = [milestone("cat", "copy")]
+        self.root = self.config["targets"]["root"]
+        self.root["milestones"] = [milestone("root", "io"), milestone("root", "exit")]
 
     def test_accept_requires_the_exact_type(self):
         text = accept["accept_file"](self.config, self.cat, self.cat["milestones"][0])
@@ -175,8 +188,7 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(accept["load_milestones"](Path(directory), "sample")[0]["statement"], "all")
 
     def test_root_milestone_names_its_own_statement_and_theorem(self):
-        root = self.config["targets"]["root"]
-        text = accept["accept_file"](self.config, root, root["milestones"][0])
+        text = accept["accept_file"](self.config, self.root, self.root["milestones"][0])
         self.assertIn("type of RootIO.Root.io_accepted", text)
         self.assertIn("constr_eq found (Specs.RootContract.io RootIO.ArtifactBytes.root_bytes)", text)
 
@@ -191,13 +203,16 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("forall (b0 : list Byte.byte), Specs.RootContract.accepted b0 <-> "
                       "(Specs.RootContract.io b0 /\\ Specs.RootContract.exit b0)", text)
         self.assertIn("fun b0 => iff_refl _", text)
-        two = {**self.cat, "milestones": self.cat["milestones"]}
         self.assertIn("forall (b0 : list Byte.byte) (b1 : list Byte.byte), "
                       "Specs.CatContract.accepted b0 b1 <-> (Specs.CatContract.copy b0 b1)",
+                      accept["headline_file"](self.cat))
+        two = {**self.cat, "milestones": [milestone("cat", "copy"), milestone("cat", "files")]}
+        self.assertIn("Specs.CatContract.accepted b0 b1 <-> "
+                      "(Specs.CatContract.copy b0 b1 /\\ Specs.CatContract.files b0 b1)",
                       accept["headline_file"](two))
 
     def test_probe_output_is_discarded(self):
-        script = accept["driver"](self.config, self.config["targets"]["root"])
+        script = accept["driver"](self.config, self.root)
         self.assertIn('rocq compile -q "$@" trusted/Has0.v >/dev/null 2>&1', script)
         self.assertIn("printf '@@ milestone %s\\n' root.io", script)
         self.assertIn("printf '@@ open %s\\n' root.io", script)
