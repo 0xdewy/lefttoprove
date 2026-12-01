@@ -30,7 +30,7 @@ Definition root_module :=
      Build_module_export (byte_name "arg_count") (MED_func 6%N);
      Build_module_export (byte_name "arg_byte") (MED_func 7%N)].
 
-Lemma root_decodes : run_parse_module artifact_bytes = Some root_module.
+Lemma root_decodes : run_parse_module root_bytes = Some root_module.
 Proof. vm_compute. reflexivity. Qed.
 
 Ltac invert_forall2 :=
@@ -198,11 +198,24 @@ Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
         {runtime : @host hfc memory}.
 
-Lemma root_read_forwards : read_forwards root_module.
+(* Clients that only read input need to pin a single adapter binding. *)
+Lemma root_read_forwards_at s inst resolve adapter_read entry :
+  linked s root_module inst resolve ->
+  (forall addr, resolve (byte_name "root_host") (byte_name "read_byte") addr ->
+    addr = adapter_read) ->
+  exported root_module inst "read_byte" entry ->
+  forall hs hs' s' result,
+    (forall f, reduce_trans (hs, s, f, invocation adapter_read [])
+                            (hs', s', f, [v_to_e (word result)])) ->
+    forall caller,
+      reduce_trans (hs, s, caller, invocation entry [])
+                   (hs', s', caller, [v_to_e (word result)]).
 Proof.
-  intros s inst adapter_read adapter_write entry Hlinked Hexport hs hs' s' result Hadapter caller.
-  destruct (root_read_write_shape s inst adapter_read adapter_write Hlinked)
-    as [c [b [read [write [count [byte [Hfuncs [Hread _]]]]]]]].
+  intros Hlinked Hresolve Hexport hs hs' s' result Hadapter caller.
+  destruct (root_linked_shape s inst resolve Hlinked)
+    as [host_read [w [c [b [read [write [count [byte Hshape]]]]]]]].
+  destruct Hshape as [Hfuncs [Hbound [_ [_ [_ [Hread _]]]]]].
+  specialize (Hresolve _ Hbound). subst host_read.
   pose proof (root_export_read inst entry Hexport) as Hentry.
   rewrite Hfuncs in Hentry. injection Hentry as <-.
   apply (invoke_native hs s hs' s' caller inst read 0%N [] [word_type] [] [] [BI_call 0%N]
@@ -210,6 +223,15 @@ Proof.
   eapply rt_trans; [| exact (Hadapter (Build_frame [] inst))].
   apply rt_step, (call_import hs s (Build_frame [] inst) [] 0%N).
   cbn. rewrite Hfuncs. reflexivity.
+Qed.
+
+Lemma root_read_forwards : read_forwards root_module.
+Proof.
+  intros s inst adapter_read adapter_write entry Hlinked Hexport.
+  apply (root_read_forwards_at s inst (root_imports adapter_read adapter_write)
+    adapter_read entry Hlinked).
+  - intros addr Hbinding. exact (proj1 (Hbinding eq_refl) eq_refl).
+  - exact Hexport.
 Qed.
 
 Lemma root_write_forwards : write_forwards root_module.
@@ -276,7 +298,7 @@ Qed.
 
 End Execution.
 
-Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof.
   exists root_module. split; [exact root_decodes |].
   intros hfc memory runtime.

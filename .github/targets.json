@@ -10,7 +10,7 @@
       "proof": "Root",
       "statement": "Specs.RootContract.accepted",
       "artifacts": [
-        {"name": "artifact_bytes", "wat": "targets/root/root.wat"}
+        {"name": "root_bytes", "wat": "targets/root/root.wat"}
       ]
     },
     "cat": {
@@ -22,7 +22,7 @@
       "proof": "Cat",
       "statement": "Specs.CatContract.accepted",
       "artifacts": [
-        {"name": "artifact_bytes", "wat": "targets/root/root.wat"},
+        {"name": "root_bytes", "wat": "targets/root/root.wat"},
         {"name": "cat_bytes", "wat": "targets/cat/cat.wat"}
       ]
     },
@@ -35,15 +35,16 @@
       "proof": "Head",
       "statement": "Specs.HeadContract.accepted",
       "artifacts": [
-        {"name": "artifact_bytes", "wat": "targets/root/root.wat"},
+        {"name": "root_bytes", "wat": "targets/root/root.wat"},
         {"name": "head_bytes", "wat": "targets/head/head.wat"}
       ]
     },
     "wc": {
       "contracts": [
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
         {"module": "WcContract", "path": "targets/wc/Contract.v"}
       ],
-      "sources": ["targets/wc"],
+      "sources": ["targets/root", "targets/wc"],
       "proof": "Wc",
       "statement": "Specs.WcContract.accepted",
       "artifacts": [
@@ -53,9 +54,10 @@
     },
     "uniq": {
       "contracts": [
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
         {"module": "UniqContract", "path": "targets/uniq/Contract.v"}
       ],
-      "sources": ["targets/uniq"],
+      "sources": ["targets/root", "targets/uniq"],
       "proof": "Uniq",
       "statement": "Specs.UniqContract.accepted",
       "artifacts": [

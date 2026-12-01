@@ -1,4 +1,4 @@
-# Root byte I/O and arguments
+# root byte I/O and arguments
 
 This is the first slice of the [root brief](SPEC.md). It defines four operations in a separate core Wasm module so future utilities can reuse the same imports.
 

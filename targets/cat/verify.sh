@@ -54,7 +54,7 @@ embed() {
 
 {
     printf '%s\n' 'From Stdlib Require Import List Strings.Byte.' 'Import ListNotations.'
-    embed root.wasm artifact_bytes
+    embed root.wasm root_bytes
     embed cat.wasm cat_bytes
 } > proof/ArtifactBytes.v
 
@@ -66,4 +66,4 @@ rocq compile -q "$@" proof/Steps.v
 rocq compile -q "$@" proof/Root.v
 rocq compile -q "$@" proof/Cat.v
 "$here/../../verify" -silent "$@" RootIO.Cat
-printf '%s\n' 'Root I/O and cat proofs checked.'
+printf '%s\n' 'root I/O and cat proofs checked.'

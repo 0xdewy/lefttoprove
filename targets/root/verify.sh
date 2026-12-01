@@ -45,7 +45,7 @@ embed() {
 
 {
     printf '%s\n' 'From Stdlib Require Import List Strings.Byte.' 'Import ListNotations.'
-    embed root.wasm artifact_bytes
+    embed root.wasm root_bytes
 } > proof/ArtifactBytes.v
 
 set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
@@ -54,4 +54,4 @@ rocq compile -q "$@" proof/ArtifactBytes.v
 rocq compile -q "$@" proof/Steps.v
 rocq compile -q "$@" proof/Root.v
 "$here/../../verify" -silent "$@" RootIO.Root
-printf '%s\n' 'Root I/O proof checked.'
+printf '%s\n' 'root I/O proof checked.'

@@ -1351,7 +1351,7 @@ Proof.
   - intro Husage. eapply head_usage; eassumption.
 Qed.
 
-Theorem artifact_accepted : HeadContract.accepted artifact_bytes head_bytes.
+Theorem artifact_accepted : HeadContract.accepted root_bytes head_bytes.
 Proof.
   exists root_module, head_module.
   split; [exact root_decodes | split; [exact head_decodes |]].

@@ -88,7 +88,7 @@ class GenerationTests(unittest.TestCase):
         text = accept["accept_file"](self.config, self.cat)
         self.assertIn(
             "constr_eq found (Specs.CatContract.accepted "
-            "RootIO.ArtifactBytes.artifact_bytes RootIO.ArtifactBytes.cat_bytes)", text)
+            "RootIO.ArtifactBytes.root_bytes RootIO.ArtifactBytes.cat_bytes)", text)
         self.assertIn("Print Assumptions accepted_proof.", text)
 
     def test_submission_output_goes_to_stderr(self):
@@ -128,29 +128,29 @@ From Specs Require Import RootContract.
 CHEATS = {
     "weaker type": {
         "targets/root/Root.v": ROOT_HEADER + """From Wasm Require Import binary_format_parser.
-Theorem artifact_accepted : exists m, run_parse_module artifact_bytes = Some m.
+Theorem artifact_accepted : exists m, run_parse_module root_bytes = Some m.
 Proof. eexists. vm_compute. reflexivity. Qed.
 """,
     },
     "axiom in a separate file": {
-        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : RootContract.accepted artifact_bytes.\n",
+        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : RootContract.accepted root_bytes.\n",
         "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. exact cheat. Qed.
 """,
     },
     "axiom named like an allowlisted one": {
         "targets/root/Cheat.v": ROOT_HEADER + """Module Classical_Prop.
-Axiom classic : RootContract.accepted artifact_bytes.
+Axiom classic : RootContract.accepted root_bytes.
 End Classical_Prop.
 """,
         "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. exact Classical_Prop.classic. Qed.
 """,
     },
     "admitted proof": {
-        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. Admitted.
 """,
     },
@@ -158,7 +158,7 @@ Proof. Admitted.
         "targets/root/Contract.v": """From Stdlib Require Import List Strings.Byte.
 Definition accepted (root_bytes : list Byte.byte) : Prop := True.
 """,
-        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. exact I. Qed.
 """,
     },

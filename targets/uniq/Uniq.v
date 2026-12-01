@@ -3,6 +3,8 @@ From Stdlib Require Import List NArith ZArith Lia Bool Strings.Byte Strings.Stri
 From mathcomp Require ssrbool ssrnat seq.
 From Wasm Require Import datatypes operations memory binary_format_parser opsem.
 From RootIO Require Import ArtifactBytes.
+From RootIO Require Root.
+From Specs Require RootContract.
 From Specs Require Import UniqContract.
 
 Import ListNotations.
@@ -10,10 +12,7 @@ Local Open Scope list_scope.
 
 (* Proof of the uniq milestone: UniqContract.accepted root_bytes uniq_bytes.
 
-   The generic step lemmas (lifting through labels and frames, local
-   access, calls) follow targets/wc/Wc.v. They are copied here so this
-   proof depends only on the uniq contract; they can move to a shared
-   targets/root/Steps.v later. *)
+   The command proof uses root's byte-read and byte-write forwarding theorems. *)
 
 Module I32 := Wasm_int.Int32.
 
@@ -27,29 +26,6 @@ Definition binop op := BI_binop T_i32 (Binop_i op).
 Definition at0 := {| memarg_offset := 0%N; memarg_align := 0%N |}.
 Definition load8 := BI_load T_i32 (Some (Tp_i8, SX_U)) at0.
 Definition store8 := BI_store T_i32 (Some Tp_i8) at0.
-
-(* targets/root/root.wat, as in Root.v. *)
-Definition read_type := Tf [] [i32_type].
-Definition write_type := Tf [i32_type] [i32_type].
-Definition read_code := Build_module_func 0%N [] [BI_call 0%N].
-Definition write_code := Build_module_func 1%N [] [BI_local_get 0%N; BI_call 1%N].
-Definition arg_byte_type := Tf [i32_type; i32_type] [i32_type].
-Definition count_args_code := Build_module_func 0%N [] [BI_call 2%N].
-Definition arg_byte_code :=
-  Build_module_func 2%N [] [BI_local_get 0%N; BI_local_get 1%N; BI_call 3%N].
-
-Definition root_module :=
-  Build_module [read_type; write_type; arg_byte_type]
-    [read_code; write_code; count_args_code; arg_byte_code]
-    [] [] [] [] [] None
-    [Build_module_import (byte_name "root_host") (byte_name "read_byte") (MID_func 0%N);
-     Build_module_import (byte_name "root_host") (byte_name "write_byte") (MID_func 1%N);
-     Build_module_import (byte_name "root_host") (byte_name "arg_count") (MID_func 0%N);
-     Build_module_import (byte_name "root_host") (byte_name "arg_byte") (MID_func 2%N)]
-    [Build_module_export (byte_name "read_byte") (MED_func 4%N);
-     Build_module_export (byte_name "write_byte") (MED_func 5%N);
-     Build_module_export (byte_name "arg_count") (MED_func 6%N);
-     Build_module_export (byte_name "arg_byte") (MED_func 7%N)].
 
 (* targets/uniq/uniq.wat. Functions: 0 read, 1 write, 2 fail (imports),
    3 emit, 4 flush, 5 end_line, 6 uniq. *)
@@ -112,7 +88,7 @@ Definition uniq_code :=
 
 Definition uniq_module :=
   Build_module
-    [read_type; write_type; void_type; one_type; two_type]
+    [Root.read_type; Root.write_type; void_type; one_type; two_type]
     [emit_code; flush_code; end_line_code; uniq_code]
     [] [Build_module_mem (Build_limits 16%N None)] [] [] [] None
     [Build_module_import (byte_name "root") (byte_name "read_byte") (MID_func 0%N);
@@ -120,9 +96,6 @@ Definition uniq_module :=
      Build_module_import (byte_name "root_host") (byte_name "fail") (MID_func 2%N)]
     [Build_module_export (byte_name "uniq") (MED_func 6%N);
      Build_module_export (byte_name "_start") (MED_func 6%N)].
-
-Lemma root_decodes : run_parse_module root_bytes = Some root_module.
-Proof. vm_compute. reflexivity. Qed.
 
 Lemma uniq_decodes : run_parse_module uniq_bytes = Some uniq_module.
 Proof. vm_compute. reflexivity. Qed.
@@ -761,44 +734,25 @@ Context (root_inst uniq_inst : moduleinst)
         (adapter_read adapter_write root_read root_write entry : funcaddr) (ma : memaddr).
 Hypothesis host_model : stdio_host stdin stdout ready adapter_read adapter_write (inst_mems uniq_inst).
 Hypothesis ready_linked : forall q, ready q ->
-  linked (snd q) root_module root_inst (root_imports adapter_read adapter_write) /\
+  linked (snd q) Root.root_module root_inst (root_imports adapter_read adapter_write) /\
   linked (snd q) uniq_module uniq_inst (uniq_imports root_read root_write).
-Hypothesis root_read_export : exported root_module root_inst "read_byte" root_read.
-Hypothesis root_write_export : exported root_module root_inst "write_byte" root_write.
+Hypothesis root_read_export : exported Root.root_module root_inst "read_byte" root_read.
+Hypothesis root_write_export : exported Root.root_module root_inst "write_byte" root_write.
 Hypothesis uniq_export : exported uniq_module uniq_inst "uniq" entry.
 Hypothesis uniq_mem : inst_mems uniq_inst = [ma].
 
-Lemma root_facts q : ready q ->
-  lookup_N (inst_funcs root_inst) 0%N = Some adapter_read /\
-  lookup_N (inst_funcs root_inst) 1%N = Some adapter_write /\
-  lookup_N (s_funcs (snd q)) root_read = Some (FC_func_native read_type root_inst read_code) /\
-  lookup_N (s_funcs (snd q)) root_write = Some (FC_func_native write_type root_inst write_code).
+Lemma root_io_linked q : ready q ->
+  RootContract.linked (snd q) Root.root_module root_inst
+    (RootContract.root_imports adapter_read adapter_write).
 Proof.
   intro Hready.
-  destruct (proj1 (ready_linked q Hready)) as [_ [[imports [own [Hfuncs [Himports Hown]]]] _]].
-  pose proof (Forall2_length Himports) as Hlen; simpl in Hlen.
-  destruct root_read_export as [ir [Hir Hlr]].
-  destruct root_write_export as [iw [Hiw Hlw]].
-  simpl in Hir, Hiw.
-  destruct Hir as [Hir | [Hir | [Hir | [Hir | []]]]]; injection Hir; intros; subst ir; try discriminate.
-  destruct Hiw as [Hiw | [Hiw | [Hiw | [Hiw | []]]]]; injection Hiw; intros; subst iw; try discriminate.
-  rewrite Hfuncs in Hlr, Hlw |- *.
-  destruct (forall2_left _ _ _ 0 _ Himports eq_refl) as [a0 [Ha0 [_ Hres0]]].
-  destruct (forall2_left _ _ _ 1 _ Himports eq_refl) as [a1 [Ha1 [_ Hres1]]].
-  simpl in Hres0, Hres1.
-  rewrite (proj1 (Hres0 eq_refl) eq_refl) in Ha0.
-  rewrite (proj2 (Hres1 eq_refl) eq_refl) in Ha1.
-  split; [apply (lookup_import _ _ 0); exact Ha0 |].
-  split; [apply (lookup_import _ _ 1); exact Ha1 |].
-  change 4%N with (N.of_nat (4 + 0)) in Hlr.
-  change 5%N with (N.of_nat (4 + 1)) in Hlw.
-  apply (lookup_own _ _ 4 0) in Hlr; [| exact (eq_sym Hlen)].
-  apply (lookup_own _ _ 4 1) in Hlw; [| exact (eq_sym Hlen)].
-  destruct (forall2_right _ _ _ 0 _ Hown Hlr) as [func [Hfunc [type [Htype Hstore]]]].
-  injection Hfunc as <-. injection Htype as <-.
-  destruct (forall2_right _ _ _ 1 _ Hown Hlw) as [func' [Hfunc' [type' [Htype' Hstore']]]].
-  injection Hfunc' as <-. injection Htype' as <-.
-  split; [exact Hstore | exact Hstore'].
+  destruct (proj1 (ready_linked q Hready)) as [Htypes [[imports [own [Hfuncs [Himports Hown]]]] _]].
+  split; [exact Htypes |].
+  exists imports, own. split; [exact Hfuncs | split; [| exact Hown]].
+  clear Hfuncs.
+  induction Himports as [| imp addr imps addrs [[index [ty [fn [Hdesc _]]]] Hresolve] _ IH].
+  - constructor.
+  - constructor; [| exact IH]. split; [now exists index | exact Hresolve].
 Qed.
 
 Lemma uniq_resolves q : ready q ->
@@ -929,7 +883,6 @@ Lemma read_call q f stack rest :
       (at_code q' f (run_code (num (I32.repr (next_read (stdin (fst q)))) :: stack) rest)).
 Proof.
   intros Hready Hinst.
-  destruct (root_facts q Hready) as [Hr0 [_ [Hread _]]].
   destruct (uniq_resolves q Hready) as [Hu0 _].
   destruct host_model as [_ [Hreads _]].
   destruct (Hreads q Hready) as [q' [Hready' [Hin [Hout [Hkeep Hrun]]]]].
@@ -937,12 +890,9 @@ Proof.
   exists q'. do 4 (split; [assumption |]).
   apply (call_rule q q' f stack 0%N root_read [] [num (I32.repr (next_read (stdin (fst q))))] rest).
   - rewrite Hinst. exact Hu0.
-  - apply (invoke_native q q' f root_read root_inst 0%N [] [BI_call 0%N] [] [i32_type] [] []
-             [num (I32.repr (next_read (stdin (fst q))))] (Build_frame [] root_inst));
-      try reflexivity; try exact Hread.
-    eapply step_then.
-    + apply r_call. exact Hr0.
-    + apply (Hrun (Build_frame [] root_inst)).
+  - exact (Root.root_read_forwards (snd q) root_inst adapter_read adapter_write root_read
+      (root_io_linked q Hready) root_read_export (fst q) (fst q') (snd q')
+      (I32.repr (next_read (stdin (fst q)))) Hrun f).
 Qed.
 
 Lemma write_call q f b stack rest :
@@ -953,7 +903,6 @@ Lemma write_call q f b stack rest :
       (at_code q' f (run_code (num (I32.repr 0) :: stack) rest)).
 Proof.
   intros Hready Hinst.
-  destruct (root_facts q Hready) as [_ [Hr1 [_ Hwrite]]].
   destruct (uniq_resolves q Hready) as [_ Hu1].
   destruct host_model as [_ [_ Hwrites]].
   destruct (Hwrites q b Hready) as [q' [Hready' [Hin [Hout [Hkeep Hrun]]]]].
@@ -961,15 +910,9 @@ Proof.
   exists q'. do 4 (split; [assumption |]).
   apply (call_rule q q' f stack 1%N root_write [num (byte_word b)] [num (I32.repr 0)] rest).
   - rewrite Hinst. exact Hu1.
-  - apply (invoke_native q q' f root_write root_inst 1%N [] [BI_local_get 0%N; BI_call 1%N]
-             [i32_type] [i32_type] [num (byte_word b)] [] [num (I32.repr 0)]
-             (Build_frame [num (byte_word b)] root_inst));
-      try reflexivity; try exact Hwrite.
-    apply body_start.
-    eapply rt_trans; [apply get_rule with (j := 0%N); reflexivity |].
-    apply (call_rule q q' _ [] 1%N adapter_write [num (byte_word b)] [num (I32.repr 0)] []).
-    + exact Hr1.
-    + apply (Hrun (Build_frame [num (byte_word b)] root_inst)).
+  - exact (Root.root_write_forwards (snd q) root_inst adapter_read adapter_write root_write
+      (root_io_linked q Hready) root_write_export (fst q) (fst q') (snd q')
+      (byte_word b) (I32.repr 0) Hrun f).
 Qed.
 
 Lemma emit_call q f b stack rest :
@@ -1622,50 +1565,39 @@ End Execution.
 Section Store.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
 
-Definition root_inst0 :=
-  Build_moduleinst [read_type; write_type; arg_byte_type]
-    [0%N; 1%N; 2%N; 3%N; 4%N; 5%N; 6%N; 7%N] [] [] [] [] [] [].
 Definition uniq_inst0 :=
   Build_moduleinst (mod_types uniq_module) [4%N; 5%N; 12%N; 8%N; 9%N; 10%N; 11%N]
     [] [0%N] [] [] [] [].
 Definition store0 : store_record :=
-  Build_store_record
-    [FC_func_native read_type root_inst0 read_code;
-     FC_func_native write_type root_inst0 write_code;
-     FC_func_native read_type root_inst0 count_args_code;
-     FC_func_native arg_byte_type root_inst0 arg_byte_code;
-     FC_func_native read_type root_inst0 read_code;
-     FC_func_native write_type root_inst0 write_code;
-     FC_func_native read_type root_inst0 count_args_code;
-     FC_func_native arg_byte_type root_inst0 arg_byte_code;
-     FC_func_native one_type uniq_inst0 emit_code;
+  upd_s_mem (Root.witness_store_with
+    [FC_func_native one_type uniq_inst0 emit_code;
      FC_func_native one_type uniq_inst0 flush_code;
      FC_func_native two_type uniq_inst0 end_line_code;
      FC_func_native void_type uniq_inst0 uniq_code;
-     FC_func_native void_type uniq_inst0 (Build_module_func 2%N [] [])]
-    [] [Build_meminst (Build_limits 16%N None) (mem_make (16 * 65536)%N)] [] [] [].
+     FC_func_native void_type uniq_inst0 (Build_module_func 2%N [] [])])
+    [Build_meminst (Build_limits 16%N None) (mem_make (16 * 65536)%N)].
 
-Lemma artifacts_linkable : @linkable hfc memory root_module uniq_module.
+Lemma artifacts_linkable : @linkable hfc memory Root.root_module uniq_module.
 Proof.
-  exists store0, root_inst0, uniq_inst0, 0%N, 1%N, 4%N, 5%N, 11%N.
+  exists store0, Root.witness_inst, uniq_inst0, 0%N, 1%N, 4%N, 5%N, 11%N.
   split; [| split; [| split; [| split]]].
   - split; [reflexivity |]. split.
     + exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-      * cbn [root_module mod_imports].
+      * cbn [Root.root_module mod_imports].
         repeat (apply Forall2_cons; [split | ]).
-        { exists 0%N, read_type, (FC_func_native read_type root_inst0 read_code).
+        { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
           repeat split; reflexivity. }
         { unfold root_imports; intros Hm; try discriminate Hm;
           split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 1%N, write_type, (FC_func_native write_type root_inst0 write_code).
+        { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
           repeat split; reflexivity. }
         { unfold root_imports; intros Hm; try discriminate Hm;
           split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 0%N, read_type, (FC_func_native read_type root_inst0 count_args_code).
+        { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.count_code).
           repeat split; reflexivity. }
         { unfold root_imports; intros Hm; try discriminate Hm;
           split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 2%N, arg_byte_type, (FC_func_native arg_byte_type root_inst0 arg_byte_code).
+        { exists 2%N, Root.arg_byte_type, (FC_func_native Root.arg_byte_type Root.witness_inst Root.byte_code).
           repeat split; reflexivity. }
         { unfold root_imports; intros Hm; try discriminate Hm;
           split; intros Hn; first [reflexivity | discriminate Hn]. }
@@ -1676,11 +1608,11 @@ Proof.
     + exists [4%N; 5%N; 12%N], [8%N; 9%N; 10%N; 11%N]. split; [reflexivity |]. split.
       * cbn [uniq_module mod_imports].
         repeat (apply Forall2_cons; [split | ]).
-        { exists 0%N, read_type, (FC_func_native read_type root_inst0 read_code).
+        { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
           repeat split; reflexivity. }
         { unfold uniq_imports; intros Hm; try discriminate Hm;
           split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 1%N, write_type, (FC_func_native write_type root_inst0 write_code).
+        { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
           repeat split; reflexivity. }
         { unfold uniq_imports; intros Hm; try discriminate Hm;
           split; intros Hn; first [reflexivity | discriminate Hn]. }
@@ -1703,8 +1635,8 @@ End Store.
 
 Theorem artifact_accepted : UniqContract.accepted root_bytes uniq_bytes.
 Proof.
-  exists root_module, uniq_module.
-  split; [exact root_decodes |]. split; [exact uniq_decodes |].
+  exists Root.root_module, uniq_module.
+  split; [exact Root.root_decodes |]. split; [exact uniq_decodes |].
   intros hfc memory runtime. split; [apply artifacts_linkable |].
   intros stdin stdout ready root_inst uniq_inst adapter_read adapter_write root_read root_write
     entry Hhost Hlinked Hroot_r Hroot_w Huniq q f Hready Hlines.
