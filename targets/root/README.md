@@ -1,15 +1,17 @@
-# Root byte I/O
+# Root byte I/O and arguments
 
-This is the first slice of the [root brief](SPEC.md). It defines two operations in a separate core Wasm module so future utilities can reuse the same imports.
+This is the first slice of the [root brief](SPEC.md). It defines four operations in a separate core Wasm module so future utilities can reuse the same imports.
 
 | Export | Contract at the adapter boundary |
 | --- | --- |
 | `read_byte() -> i32` | Return a byte from 0 through 255, `-1` for end of input, or `-2` for failure. |
 | `write_byte(byte: i32) -> i32` | Take one byte from 0 through 255. Return 0 after the adapter reports one byte written and 1 on failure. |
+| `arg_count() -> i32` | Return the number of command-line arguments, not counting the program name. |
+| `arg_byte(arg: i32, pos: i32) -> i32` | Return byte `pos` of argument `arg` as 0 through 255, or `-1` when `pos` is past the end of that argument or `arg` is past the last argument. Both are read as unsigned. Argument 0 is the first argument after the program name. |
 
-`root.wat` forwards the calls to `root_host`. It declares no memory and has no start function. The example adapter in `wasi-p1.wat` supplies blocking stdin and stdout through WASI Preview 1. It requests one byte per call, treats a successful zero-byte read as EOF, and treats any write count other than one as failure. [cat](../cat/README.md) is the first command built on it. The same core interface can be linked to a WASI 0.2 adapter.
+`root.wat` forwards the calls to `root_host`. It declares no memory and has no start function, and a command needs no shared memory to use it. The example adapter in `wasi-p1.wat` supplies blocking stdin and stdout through WASI Preview 1. It requests one byte per call, treats a successful zero-byte read as EOF, and treats any write count other than one as failure. On first use of an argument function it copies the arguments into its own memory with `args_sizes_get` and `args_get`, growing the memory if needed, and drops `argv[0]`. It traps if the host fails to supply the arguments. [cat](../cat/README.md) is the first command built on it. The same core interface can be linked to a WASI 0.2 adapter.
 
-The byte-at-a-time choice keeps the interface and proof small. Buffered I/O, flush guarantees, and the wider WASI 0.2 profile are future work.
+The byte-at-a-time choice keeps the interface and proof small. Dropping the program name keeps command contracts independent of how the host names the module. Buffered I/O, flush guarantees, and the wider WASI 0.2 profile are future work.
 
 ## Replay the proof
 
@@ -29,7 +31,7 @@ The script assembles and embeds `root.wasm`, compiles the contract and proof, pr
 
 ## What the proof covers
 
-`artifact_accepted` in [Root.v](Root.v) proves `RootContract.accepted` for the assembled module. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-byte-io-forwarding). The proof checks that WasmCert decodes the complete module to the expected imports, exports, signatures and bodies. From the closed linking definition it derives the instance's function space and stored bodies, then builds a finite execution of each export around the adapter call. It also gives a store that links the module, for the non-vacuity conjunct.
+`artifact_accepted` in [Root.v](Root.v) proves `RootContract.accepted` for the assembled module. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-byte-io-and-argument-forwarding). The proof checks that WasmCert decodes the complete module to the expected imports, exports, signatures and bodies. From the closed linking definition it derives the instance's function space and stored bodies, then builds a finite execution of each export around the adapter call. It also gives a store that links the module, for the non-vacuity conjunct. Commands reuse that store: `witness_store_with` puts their own functions after root's first eight addresses, and `linked_weaken` drops the import bindings a command's statement doesn't pin.
 
 The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
 
