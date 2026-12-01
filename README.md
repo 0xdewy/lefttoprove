@@ -71,7 +71,7 @@ A maintainer reviews and merges submissions. Before merging a registered proof, 
 ## Published proof replays
 
 [Recheck proofs](https://github.com/bloom-directory/lefttoprove/actions/workflows/recheck.yml)
-uploads a `proof-replay-bundle` when every registered target passes. The
+uploads a `proof-replay-bundle` on `main` when every registered target passes. The
 bundle contains the exact `.wasm` files the checker used. Its
 `manifest.json` records the commit, checker image, contract statements,
 assumptions, and artifact hashes. Every entry in `.github/targets.json`
