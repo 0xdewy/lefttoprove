@@ -57,3 +57,5 @@ jobs:
             fi
           done
           exit $status
+      - name: Check every proof against its contract
+        run: python3 .github/scripts/accept.py --trusted . --submission . --all --image lefttoprove-verifier
