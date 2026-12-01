@@ -1,4 +1,4 @@
-"""Validate the one-target pull request format before running its replay."""
+"""Route pull requests to a target replay or the full repository recheck."""
 
 import json
 import os
@@ -37,6 +37,23 @@ def validate_scope(folder, changes):
             sys.exit(f"A scope submission may only change SPEC.md, Contract.v, and fixtures.json in {folder}: {path}")
 
 
+def validate_maintenance(pull, target, changes):
+    if (
+        target != "repository"
+        or pull["head"]["repo"]["id"] != pull["base"]["repo"]["id"]
+        or pull["author_association"] not in {"OWNER", "MEMBER"}
+    ):
+        sys.exit("Maintenance requires Target: repository and an organization member's branch in this repository.")
+    # These paths also trigger .github/workflows/recheck.yml.
+    if not any(
+        path.startswith(".github/")
+        or path == "ltp"
+        or (path.startswith("targets/") and Path(path).name in {"Contract.v", "verify.sh"})
+        for path in changes
+    ):
+        sys.exit("Maintenance must touch a path covered by Recheck proofs.")
+
+
 def main():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     pull = event["pull_request"]
@@ -45,8 +62,8 @@ def main():
     kinds = re.findall(r"^Contribution:[ \t]*([^\r\n]*)", body, re.MULTILINE)
     if len(targets) != 1 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", targets[0].strip()):
         sys.exit("Include exactly one Target: <catalogue-id> line.")
-    if len(kinds) != 1 or kinds[0].strip() not in {"proof", "scope"}:
-        sys.exit("Include exactly one Contribution: proof or Contribution: scope line.")
+    if len(kinds) != 1 or kinds[0].strip() not in {"proof", "scope", "maintenance"}:
+        sys.exit("Include exactly one Contribution: proof, scope, or maintenance line.")
 
     target, kind = targets[0].strip(), kinds[0].strip()
     folder = Path("targets") / target
@@ -54,6 +71,10 @@ def main():
         ["git", "diff", "--no-renames", "--name-only", "-z", pull["base"]["sha"], "HEAD"],
         text=True,
     ).split("\0")[:-1]
+    if kind == "maintenance":
+        validate_maintenance(pull, target, changes)
+        print("Validated repository maintenance. See the Recheck proofs workflow for full replay.")
+        return
     if not changes or not all(path.startswith(f"{folder}/") for path in changes):
         sys.exit(f"Only changes under {folder}/ belong in this target submission.")
     spec = folder / "SPEC.md"
