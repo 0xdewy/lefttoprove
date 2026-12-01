@@ -44,10 +44,12 @@ def validate_maintenance(pull, target, changes):
     head_repository = pull["head"]["repo"]
     if not head_repository or head_repository["id"] != pull["base"]["repo"]["id"]:
         sys.exit("Maintenance requires a branch in the base repository.")
-    # These paths also trigger .github/workflows/recheck.yml.
+    # These paths also trigger .github/workflows/recheck.yml. Every command
+    # compiles root's shared proofs, so any change under targets/root counts.
     if not any(
         path.startswith(".github/")
         or path == "ltp"
+        or path.startswith("targets/root/")
         or (path.startswith("targets/") and Path(path).name in {"Contract.v", "verify.sh"})
         for path in changes
     ):

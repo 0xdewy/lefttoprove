@@ -627,7 +627,9 @@ Qed.
 
 (* Non-vacuity of `linkable`: a concrete store links both modules. *)
 Definition wc_inst0 :=
-  Build_moduleinst (mod_types wc_module) [4%N; 5%N; 13%N; 8%N; 9%N; 10%N; 11%N; 12%N]
+  Build_moduleinst (mod_types wc_module)
+    [Root.witness_read; Root.witness_write; Root.witness_at 5; Root.witness_at 0;
+     Root.witness_at 1; Root.witness_at 2; Root.witness_at 3; Root.witness_at 4]
     [] [] [] [] [] [].
 Definition store0 : store_record :=
   Root.witness_store_with
@@ -643,28 +645,20 @@ End Execution.
 Lemma artifacts_linkable {hfc : host_function_class} {memory : BlockUpdateMemory} :
   @linkable hfc memory Root.root_module wc_module.
 Proof.
-  exists store0, Root.witness_inst, wc_inst0, 0%N, 4%N, 8%N.
+  exists store0, Root.witness_inst, wc_inst0,
+    Root.witness_adapter_read, Root.witness_read, (Root.witness_at 0).
   split; [| split; [| split]].
   - split; [reflexivity |].
-    exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-    + cbn [Root.root_module mod_imports].
-      repeat (apply Forall2_cons; [split | ]).
-      { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
-        repeat split; reflexivity. }
-      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
-        repeat split; reflexivity. }
-      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.count_code).
-        repeat split; reflexivity. }
-      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 2%N, Root.arg_byte_type, (FC_func_native Root.arg_byte_type Root.witness_inst Root.byte_code).
-        repeat split; reflexivity. }
-      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      apply Forall2_nil.
-    + repeat constructor; eexists; split; reflexivity.
+    exists Root.witness_imports, Root.witness_own. split; [exact Root.witness_split |]. split.
+    + eapply Forall2_impl; [| exact (Root.Forall2_and _ _ _ _
+        (Root.witness_import_types store0 _ eq_refl) Root.witness_import_bindings)].
+      intros import address [Htype [Hio _]]. split; [exact Htype |].
+      intros Hm Hn. exact (proj1 (Hio Hm) Hn).
+    + exact (Root.witness_own_funcs store0 _ eq_refl).
   - split; [reflexivity |].
-    exists [4%N; 5%N; 13%N], [8%N; 9%N; 10%N; 11%N; 12%N]. split; [reflexivity |]. split.
+    exists [Root.witness_read; Root.witness_write; Root.witness_at 5],
+      [Root.witness_at 0; Root.witness_at 1; Root.witness_at 2; Root.witness_at 3;
+       Root.witness_at 4]. split; [reflexivity |]. split.
     + cbn [wc_module mod_imports].
       repeat (apply Forall2_cons; [split | ]).
       { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
@@ -678,7 +672,7 @@ Proof.
       { unfold wc_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
       apply Forall2_nil.
     + repeat constructor; eexists; split; reflexivity.
-  - exists 4%N. split; [left; reflexivity | reflexivity].
+  - exact (proj1 Root.witness_exports).
   - exists 3%N. split; [left; reflexivity | split; reflexivity].
 Qed.
 

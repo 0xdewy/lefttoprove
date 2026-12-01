@@ -1566,7 +1566,9 @@ Section Store.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
 
 Definition uniq_inst0 :=
-  Build_moduleinst (mod_types uniq_module) [4%N; 5%N; 12%N; 8%N; 9%N; 10%N; 11%N]
+  Build_moduleinst (mod_types uniq_module)
+    [Root.witness_read; Root.witness_write; Root.witness_at 4; Root.witness_at 0;
+     Root.witness_at 1; Root.witness_at 2; Root.witness_at 3]
     [] [0%N] [] [] [] [].
 Definition store0 : store_record :=
   upd_s_mem (Root.witness_store_with
@@ -1579,33 +1581,20 @@ Definition store0 : store_record :=
 
 Lemma artifacts_linkable : @linkable hfc memory Root.root_module uniq_module.
 Proof.
-  exists store0, Root.witness_inst, uniq_inst0, 0%N, 1%N, 4%N, 5%N, 11%N.
+  exists store0, Root.witness_inst, uniq_inst0, Root.witness_adapter_read,
+    Root.witness_adapter_write, Root.witness_read, Root.witness_write, (Root.witness_at 3).
   split; [| split; [| split; [| split]]].
   - split; [reflexivity |]. split.
-    + exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-      * cbn [Root.root_module mod_imports].
-        repeat (apply Forall2_cons; [split | ]).
-        { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
-          repeat split; reflexivity. }
-        { unfold root_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
-          repeat split; reflexivity. }
-        { unfold root_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.count_code).
-          repeat split; reflexivity. }
-        { unfold root_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 2%N, Root.arg_byte_type, (FC_func_native Root.arg_byte_type Root.witness_inst Root.byte_code).
-          repeat split; reflexivity. }
-        { unfold root_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        apply Forall2_nil.
-      * repeat (constructor; [eexists; split; reflexivity |]). constructor.
+    + exists Root.witness_imports, Root.witness_own. split; [exact Root.witness_split |]. split.
+      * eapply Forall2_impl; [| exact (Root.Forall2_and _ _ _ _
+          (Root.witness_import_types store0 _ eq_refl) Root.witness_import_bindings)].
+        intros import address [Htype [Hio _]]. split; [exact Htype |].
+        intros Hm. exact (Hio Hm).
+      * exact (Root.witness_own_funcs store0 _ eq_refl).
     + constructor.
   - split; [reflexivity |]. split.
-    + exists [4%N; 5%N; 12%N], [8%N; 9%N; 10%N; 11%N]. split; [reflexivity |]. split.
+    + exists [Root.witness_read; Root.witness_write; Root.witness_at 4],
+        [Root.witness_at 0; Root.witness_at 1; Root.witness_at 2; Root.witness_at 3]. split; [reflexivity |]. split.
       * cbn [uniq_module mod_imports].
         repeat (apply Forall2_cons; [split | ]).
         { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
@@ -1626,8 +1615,8 @@ Proof.
       eexists. split; [reflexivity |].
       unfold operations.mem_length. simpl. rewrite mem_make_length.
       vm_compute. discriminate.
-  - exists 4%N. split; [left; reflexivity | reflexivity].
-  - exists 5%N. split; [right; left; reflexivity | reflexivity].
+  - exact (proj1 Root.witness_exports).
+  - exact (proj1 (proj2 Root.witness_exports)).
   - exists 6%N. split; [left; reflexivity | reflexivity].
 Qed.
 

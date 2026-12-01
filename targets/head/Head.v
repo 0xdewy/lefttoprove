@@ -729,11 +729,12 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
-(* root's witness store from Root.v, extended with head's functions at 8
-   to 11 and a stand-in for root_host.fail at 12. *)
+(* root's witness store from Root.v, extended with head's functions at
+   witness_at 0 to 3 and a stand-in for root_host.fail at witness_at 4. *)
 Definition witness_head_inst :=
   Build_moduleinst [read_type; write_type; arg_byte_type; start_type]
-    [4%N; 5%N; 6%N; 7%N; 12%N; 8%N; 9%N; 10%N; 11%N] [] [] [] [] [] [].
+    [witness_read; witness_write; witness_count; witness_byte; witness_at 4;
+     witness_at 0; witness_at 1; witness_at 2; witness_at 3] [] [] [] [] [] [].
 
 Definition witness_head_store : store_record :=
   witness_store_with
@@ -746,13 +747,15 @@ Definition witness_head_store : store_record :=
 Lemma head_is_linkable : head_linkable root_module head_module.
 Proof.
   destruct witness_exports as [Hread [Hwrite [Hcount Hbyte]]].
-  exists witness_head_store, witness_inst, witness_head_inst, 0%N, 1%N, 2%N, 3%N,
-    4%N, 5%N, 6%N, 7%N, 10%N.
+  exists witness_head_store, witness_inst, witness_head_inst,
+    witness_adapter_read, witness_adapter_write, witness_adapter_count, witness_adapter_byte,
+    witness_read, witness_write, witness_count, witness_byte, (witness_at 2).
   split; [apply witness_linked |].
   split; [| split; [exact Hread | split; [exact Hwrite | split; [exact Hcount |
     split; [exact Hbyte |]]]]].
   - split; [reflexivity |].
-    exists [4%N; 5%N; 6%N; 7%N; 12%N], [8%N; 9%N; 10%N; 11%N].
+    exists [witness_read; witness_write; witness_count; witness_byte; witness_at 4],
+      [witness_at 0; witness_at 1; witness_at 2; witness_at 3].
     split; [reflexivity |]. split.
     + repeat apply Forall2_cons; try apply Forall2_nil;
         (split; [eexists; reflexivity |]).

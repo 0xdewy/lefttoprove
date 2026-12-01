@@ -102,10 +102,11 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
-(* root's witness store from Root.v, extended with cat's functions at 8 and
-   9 and a stand-in for root_host.fail at 10. *)
+(* root's witness store from Root.v, extended with cat's functions at
+   witness_at 0 and 1 and a stand-in for root_host.fail at witness_at 2. *)
 Definition witness_cat_inst :=
-  Build_moduleinst [read_type; write_type; start_type] [4%N; 5%N; 10%N; 8%N; 9%N]
+  Build_moduleinst [read_type; write_type; start_type]
+    [witness_read; witness_write; witness_at 2; witness_at 0; witness_at 1]
     [] [] [] [] [] [].
 
 Definition witness_cat_store : store_record :=
@@ -117,13 +118,14 @@ Definition witness_cat_store : store_record :=
 Lemma cat_is_linkable : cat_linkable root_module cat_module.
 Proof.
   destruct witness_exports as [Hread [Hwrite _]].
-  exists witness_cat_store, witness_inst, witness_cat_inst, 0%N, 1%N, 4%N, 5%N, 8%N.
+  exists witness_cat_store, witness_inst, witness_cat_inst,
+    witness_adapter_read, witness_adapter_write, witness_read, witness_write, (witness_at 0).
   split.
   - eapply linked_weaken; [| apply witness_linked].
     intros module_name import_name address [Hrw _]. exact Hrw.
   - split; [| split; [exact Hread | split; [exact Hwrite |]]].
     + split; [reflexivity |].
-      exists [4%N; 5%N; 10%N], [8%N; 9%N]. split; [reflexivity |]. split.
+      exists [witness_read; witness_write; witness_at 2], [witness_at 0; witness_at 1]. split; [reflexivity |]. split.
       * apply Forall2_cons;
           [split; [eexists; reflexivity | intros _; split; intro Hname;
             [reflexivity | vm_compute in Hname; discriminate]] |].

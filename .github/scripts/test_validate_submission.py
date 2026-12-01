@@ -77,6 +77,9 @@ class MaintenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "covered by Recheck proofs"):
             validate_maintenance(self.pull, "repository", ["targets/wc/Wc.v"])
 
+    def test_shared_root_proofs_trigger_full_recheck(self):
+        validate_maintenance(self.pull, "repository", ["targets/root/Root.v", "targets/cat/Cat.v"])
+
 
 if __name__ == "__main__":
     unittest.main()

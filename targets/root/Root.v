@@ -140,10 +140,27 @@ Proof. solve_export_index. Qed.
 
 (* The witness: each adapter import is played by a function of root's own
    with the same type. Commands extend this store with their own functions
-   after the first eight addresses. *)
+   from `witness_next` on. They name root's functions through the addresses
+   below and build their linking proofs from `witness_split`,
+   `witness_import_types`, `witness_import_bindings` and
+   `witness_own_funcs`, so a change to root's imports or exports only
+   changes this file. *)
+Definition witness_adapter_read := 0%N.
+Definition witness_adapter_write := 1%N.
+Definition witness_adapter_count := 2%N.
+Definition witness_adapter_byte := 3%N.
+Definition witness_read := 4%N.
+Definition witness_write := 5%N.
+Definition witness_count := 6%N.
+Definition witness_byte := 7%N.
+
+Definition witness_imports :=
+  [witness_adapter_read; witness_adapter_write; witness_adapter_count; witness_adapter_byte].
+Definition witness_own := [witness_read; witness_write; witness_count; witness_byte].
+
 Definition witness_inst :=
   Build_moduleinst [read_type; write_type; arg_byte_type]
-    [0%N; 1%N; 2%N; 3%N; 4%N; 5%N; 6%N; 7%N] [] [] [] [] [] [].
+    (witness_imports ++ witness_own) [] [] [] [] [] [].
 
 Definition witness_funcs : list funcinst :=
   [FC_func_native read_type witness_inst read_code;
@@ -155,28 +172,93 @@ Definition witness_funcs : list funcinst :=
    FC_func_native read_type witness_inst count_code;
    FC_func_native arg_byte_type witness_inst byte_code].
 
+(* The first address after root's functions, and the k-th one after it. *)
+Definition witness_next : N := N.of_nat (List.length witness_funcs).
+Definition witness_at (k : N) : N := (witness_next + k)%N.
+
 Definition witness_store_with (rest : list funcinst) : store_record :=
   Build_store_record (witness_funcs ++ rest) [] [] [] [] [].
+
+Lemma witness_split : inst_funcs witness_inst = witness_imports ++ witness_own.
+Proof. reflexivity. Qed.
+
+Lemma Forall2_and {A B} (P Q : A -> B -> Prop) xs ys :
+  Forall2 P xs ys -> Forall2 Q xs ys -> Forall2 (fun x y => P x y /\ Q x y) xs ys.
+Proof.
+  intro HP; induction HP as [| x y xs ys Hp _ IH]; intro HQ; [constructor |].
+  inversion HQ; subst. constructor; [split; assumption | apply IH; assumption].
+Qed.
+
+(* The lemmas below hold for any store whose functions start with root's,
+   such as `witness_store_with rest` with a memory or table added. *)
+
+(* Each import address holds a function of the import's declared type. *)
+Lemma witness_import_types (s : store_record) rest :
+  s_funcs s = witness_funcs ++ rest ->
+  Forall2 (fun import address =>
+    exists type_index type function,
+      imp_desc import = MID_func type_index /\
+      lookup_N (mod_types root_module) type_index = Some type /\
+      lookup_N (s_funcs s) address = Some function /\
+      cl_type function = type)
+    (mod_imports root_module) witness_imports.
+Proof.
+  intro Hs. rewrite Hs.
+  repeat apply Forall2_cons; try apply Forall2_nil;
+    do 3 eexists; repeat split; reflexivity.
+Qed.
 
 Ltac import_name_cases :=
   intros _; split; let H := fresh "Hname" in
   intro H; solve [reflexivity | vm_compute in H; discriminate].
 
-Lemma witness_linked rest :
-  linked (witness_store_with rest) root_module witness_inst (root_all_imports 0%N 1%N 2%N 3%N).
+Lemma witness_import_bindings :
+  Forall2 (fun import address =>
+    root_all_imports witness_adapter_read witness_adapter_write
+      witness_adapter_count witness_adapter_byte (imp_module import) (imp_name import) address)
+    (mod_imports root_module) witness_imports.
 Proof.
-  split; [reflexivity |].
-  exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-  - repeat apply Forall2_cons; try apply Forall2_nil;
-      (split; [eexists; reflexivity | split; import_name_cases]).
-  - repeat apply Forall2_cons; try apply Forall2_nil; eexists; split; reflexivity.
+  repeat apply Forall2_cons; try apply Forall2_nil; split; import_name_cases.
 Qed.
 
+Lemma witness_own_funcs (s : store_record) rest :
+  s_funcs s = witness_funcs ++ rest ->
+  Forall2 (fun func address =>
+    exists type,
+      lookup_N (mod_types root_module) (modfunc_type func) = Some type /\
+      lookup_N (s_funcs s) address = Some (FC_func_native type witness_inst func))
+    (mod_funcs root_module) witness_own.
+Proof.
+  intro Hs. rewrite Hs.
+  repeat apply Forall2_cons; try apply Forall2_nil; eexists; split; reflexivity.
+Qed.
+
+Lemma witness_linked_in (s : store_record) rest :
+  s_funcs s = witness_funcs ++ rest ->
+  linked s root_module witness_inst
+    (root_all_imports witness_adapter_read witness_adapter_write
+       witness_adapter_count witness_adapter_byte).
+Proof.
+  intro Hs. split; [reflexivity |].
+  exists witness_imports, witness_own. split; [exact witness_split |]. split.
+  - eapply Forall2_impl; [| exact (Forall2_and _ _ _ _
+      (witness_import_types s rest Hs) witness_import_bindings)].
+    intros import address [(type_index & _ & _ & Hdesc & _) Hbind].
+    split; [exists type_index; exact Hdesc | exact Hbind].
+  - exact (witness_own_funcs s rest Hs).
+Qed.
+
+Lemma witness_linked rest :
+  linked (witness_store_with rest) root_module witness_inst
+    (root_all_imports witness_adapter_read witness_adapter_write
+       witness_adapter_count witness_adapter_byte).
+Proof. apply (witness_linked_in _ rest). reflexivity. Qed.
+
 Lemma witness_exports :
-  exported root_module witness_inst "read_byte" 4%N /\
-  exported root_module witness_inst "write_byte" 5%N /\
-  exported root_module witness_inst "arg_count" 6%N /\
-  exported root_module witness_inst "arg_byte" 7%N.
+  exported root_module witness_inst "read_byte" witness_read /\
+  exported root_module witness_inst "write_byte" witness_write /\
+  exported root_module witness_inst "arg_count" witness_count /\
+  exported root_module witness_inst "arg_byte" witness_byte.
 Proof.
   repeat split.
   - exists 4%N. split; [left; reflexivity | reflexivity].
@@ -188,7 +270,9 @@ Qed.
 Lemma root_is_linkable : root_linkable root_module.
 Proof.
   destruct witness_exports as [Hr [Hw [Hc Hb]]].
-  exists (witness_store_with []), witness_inst, 0%N, 1%N, 2%N, 3%N, 4%N, 5%N, 6%N, 7%N.
+  exists (witness_store_with []), witness_inst, witness_adapter_read, witness_adapter_write,
+    witness_adapter_count, witness_adapter_byte, witness_read, witness_write,
+    witness_count, witness_byte.
   split; [apply witness_linked |]. repeat split; assumption.
 Qed.
 
