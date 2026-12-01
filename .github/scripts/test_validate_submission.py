@@ -8,6 +8,7 @@ first_unproven_token = validator["first_unproven_token"]
 validate_scope = validator["validate_scope"]
 validate_maintenance = validator["validate_maintenance"]
 validate_obligation = validator["validate_obligation"]
+validate_proof_changes = validator["validate_proof_changes"]
 
 
 class RocqTokenTests(unittest.TestCase):
@@ -29,7 +30,8 @@ class RocqTokenTests(unittest.TestCase):
 class ObligationTests(unittest.TestCase):
     def test_optional_milestone_of_the_target(self):
         validate_obligation("Target: root\nContribution: scope\n", "root")
-        validate_obligation("Target: root\nObligation: root.preopens\r\n", "root")
+        self.assertEqual(validate_obligation("Target: root\nObligation: root.preopens\r\n", "root"), "root.preopens")
+        self.assertEqual(validate_obligation("Target: root\n", "root"), "")
 
     def test_rejects_other_targets_malformed_ids_and_duplicates(self):
         for body in ("Obligation: cat.copy", "Obligation: root", "Obligation: root.",
@@ -44,7 +46,8 @@ class ScopeTests(unittest.TestCase):
         self.spec = str(self.target / "SPEC.md")
 
     def test_only_scope_files_are_allowed(self):
-        validate_scope(self.target, [self.spec, str(self.target / "Contract.v"), str(self.target / "fixtures.json")])
+        validate_scope(self.target, [self.spec, str(self.target / "Contract.v"), str(self.target / "fixtures.json"),
+                                     str(self.target / "milestones.json")])
         for name in ("Proof.v", "cat.wat", "cat.wasm", "verify.sh"):
             with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "only change"):
                 validate_scope(self.target, [self.spec, str(self.target / name)])
@@ -52,6 +55,15 @@ class ScopeTests(unittest.TestCase):
     def test_spec_change_is_required(self):
         with self.assertRaisesRegex(SystemExit, "must change"):
             validate_scope(self.target, [str(self.target / "Contract.v")])
+
+
+class ProofTests(unittest.TestCase):
+    def test_proofs_cannot_change_what_they_are_checked_against(self):
+        folder = Path("targets/root")
+        validate_proof_changes(folder, ["targets/root/Root.v", "targets/root/root.wat"])
+        for name in ("Contract.v", "milestones.json"):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "scope submission"):
+                validate_proof_changes(folder, ["targets/root/Root.v", f"targets/root/{name}"])
 
 
 class MaintenanceTests(unittest.TestCase):
@@ -76,6 +88,9 @@ class MaintenanceTests(unittest.TestCase):
             validate_maintenance(self.pull, "wc", self.changes)
         with self.assertRaisesRegex(SystemExit, "covered by Recheck proofs"):
             validate_maintenance(self.pull, "repository", ["targets/wc/Wc.v"])
+
+    def test_milestone_registries_trigger_full_recheck(self):
+        validate_maintenance(self.pull, "repository", ["targets/wc/milestones.json"])
 
     def test_shared_root_proofs_trigger_full_recheck(self):
         validate_maintenance(self.pull, "repository", ["targets/root/Root.v", "targets/cat/Cat.v"])

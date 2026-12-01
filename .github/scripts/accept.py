@@ -4,17 +4,29 @@ This is the trusted acceptance step. CI runs the copy of this script from the
 base branch, with the base branch's targets.json, allowlist and Contract.v
 files. Only the proof sources and the .wat files come from the submission.
 
+A target's milestones are listed in the base branch's
+targets/<target>/milestones.json. Each names a closed statement in the
+target's contract and the theorem a proof gives for it. The target's
+headline statement, `accepted`, must be the conjunction of the milestone
+statements in that order.
+
 For each target the script:
 
 1. assembles the submission's .wat files with the pinned wasm-tools and
    records their SHA-256,
 2. writes ArtifactBytes.v from those bytes itself,
-3. compiles the base Contract.v files and the submission's .v files,
-4. compiles a generated Accept.v that requires `artifact_accepted` to have
-   exactly the type `<statement> <artifact bytes...>`, and prints its
-   assumptions,
-5. checks every assumption against the allowlist, using the Rocq checker's
+3. compiles the base Contract.v files, and a generated Headline.v that
+   requires the headline to be the conjunction of the milestones,
+4. compiles the submission's .v files,
+5. for each milestone whose theorem the proof defines, compiles a generated
+   Accept<n>.v that requires the theorem to have exactly the type
+   `<statement> <artifact bytes...>`, and prints its assumptions. A
+   milestone without its theorem is open,
+6. checks every assumption against the allowlist, using the Rocq checker's
    fully qualified names.
+
+The target is accepted when every milestone is proved. A milestone whose
+theorem is defined but doesn't check rejects the submission.
 
 The submission's own compiler output goes to stderr, so it can't forge the
 markers this script reads from stdout. Only the generated Accept.v and the
@@ -42,11 +54,13 @@ SAFE_CONTEXT = {
     "* Constants/Inductives relying on unsafe (co)fixpoints: <none>",
     "* Inductives whose positivity is assumed: <none>",
 }
+MILESTONE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+")
 STAGES = {
     "build": "assembling the artifacts",
     "contracts": "compiling the base contracts",
+    "headline": "checking that the headline statement is the conjunction of the milestones",
     "proof": "compiling the submitted proof",
-    "accept": "checking that artifact_accepted has exactly the contract's type",
+    "accept": "checking that the milestone theorem has exactly the contract's type",
     "check": "running the Rocq checker",
 }
 
@@ -68,7 +82,54 @@ def load_config(trusted):
         for item in target["artifacts"]:
             if not IDENT.fullmatch(item["name"]):
                 raise Rejected(f"targets.json: bad artifact name for {name}")
+        target["milestones"] = load_milestones(trusted, name)
+    known = {entry["id"] for target in config["targets"].values() for entry in target["milestones"]}
+    for name, target in config["targets"].items():
+        for entry in target["milestones"]:
+            for required in entry["requires"]:
+                if required not in known or required == entry["id"]:
+                    raise Rejected(f"{name}/milestones.json: {entry['id']} requires unknown milestone {required}")
     return config
+
+
+def load_milestones(trusted, name):
+    """The target's milestones from the base branch, in conjunction order."""
+    path = trusted / "targets" / name / "milestones.json"
+    where = f"targets/{name}/milestones.json"
+    try:
+        milestones = json.loads(regular_file(path).read_text())["milestones"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Rejected(f"{where}: can't read the milestones: {error}")
+    if not isinstance(milestones, list) or not milestones:
+        raise Rejected(f"{where}: list at least one milestone")
+    seen = set()
+    for entry in milestones:
+        if not isinstance(entry, dict):
+            raise Rejected(f"{where}: each milestone must be an object")
+        identifier = entry.get("id")
+        if not isinstance(identifier, str) or not MILESTONE_ID.fullmatch(identifier) \
+                or not identifier.startswith(name + "."):
+            raise Rejected(f"{where}: bad milestone id {identifier!r}")
+        for field in ("statement", "theorem"):
+            if not isinstance(entry.get(field), str) or not IDENT.fullmatch(entry[field]):
+                raise Rejected(f"{where}: bad {field} for {identifier}")
+        requires = entry.setdefault("requires", [])
+        if not isinstance(requires, list) or not all(isinstance(item, str) for item in requires):
+            raise Rejected(f"{where}: requires must be a list of milestone ids for {identifier}")
+        for key in ("id", "statement", "theorem"):
+            if (key, entry[key]) in seen:
+                raise Rejected(f"{where}: duplicate {key} {entry[key]}")
+            seen.add((key, entry[key]))
+    return milestones
+
+
+def contract_module(target):
+    """The module that defines the headline statement, such as Specs.RootContract."""
+    return target["statement"].rsplit(".", 1)[0]
+
+
+def milestone_statement(target, entry):
+    return f"{contract_module(target)}.{entry['statement']}"
 
 
 def load_allowlist(trusted):
@@ -99,28 +160,76 @@ def proof_sources(submission, target):
     return sources
 
 
-def accept_file(config, target):
+def artifact_arguments(config, target):
+    return " ".join(f"{config['namespace']}.ArtifactBytes.{item['name']}" for item in target["artifacts"])
+
+
+def headline_file(target):
+    """Requires the headline to be the conjunction of the milestone
+    statements, in order, for all artifact bytes."""
+    contracts = " ".join(item["module"] for item in target["contracts"])
+    names = [f"b{index}" for index in range(len(target["artifacts"]))]
+    binders = " ".join(f"({name} : list Byte.byte)" for name in names)
+    applied = " ".join(names)
+    conjunction = " /\\ ".join(f"{milestone_statement(target, entry)} {applied}" for entry in target["milestones"])
+    return f"""From Stdlib Require Import List Strings.Byte.
+From Specs Require {contracts}.
+
+Definition headline_is_conjunction :
+  forall {binders}, {target['statement']} {applied} <-> ({conjunction}) :=
+  fun {applied} => iff_refl _.
+"""
+
+
+def probe_file(config, target, entry):
+    """Compiles only when the proof defines the milestone's theorem."""
+    return f"""From {config['namespace']} Require {target['proof']}.
+Check {config['namespace']}.{target['proof']}.{entry['theorem']}.
+"""
+
+
+def accept_file(config, target, entry):
     namespace = config["namespace"]
     contracts = " ".join(item["module"] for item in target["contracts"])
-    proof = f"{namespace}.{target['proof']}"
-    arguments = " ".join(f"{namespace}.ArtifactBytes.{item['name']}" for item in target["artifacts"])
-    statement = f"{target['statement']} {arguments}"
+    theorem = f"{namespace}.{target['proof']}.{entry['theorem']}"
+    statement = f"{milestone_statement(target, entry)} {artifact_arguments(config, target)}"
     return f"""From Specs Require {contracts}.
 From {namespace} Require ArtifactBytes {target['proof']}.
 
 Goal True.
-  let found := type of {proof}.artifact_accepted in
+  let found := type of {theorem} in
   constr_eq found ({statement}).
   exact I.
 Qed.
 
-Definition accepted_proof : {statement} := {proof}.artifact_accepted.
+Definition accepted_proof : {statement} := {theorem}.
 Print Assumptions accepted_proof.
 """
 
 
+def milestone_driver(index, entry):
+    """Check one milestone, or report it open when the proof doesn't define
+    its theorem. The probe's output is discarded, so only the generated
+    Accept<n>.v and the Rocq checker write to stdout."""
+    return f"""
+printf '@@ milestone %s\\n' {entry['id']}
+if rocq compile -q "$@" trusted/Has{index}.v >/dev/null 2>&1; then
+    printf '@@ stage accept\\n'
+    printf '@@ assumptions-begin\\n'
+    rocq compile -q "$@" trusted/Accept{index}.v
+    printf '@@ assumptions-end\\n'
+    printf '@@ stage check\\n'
+    printf '@@ context-begin\\n'
+    rocqchk -silent -o "$@" Trusted.Accept{index} 2>&1
+    printf '@@ context-end\\n'
+else
+    printf '@@ open %s\\n' {entry['id']}
+fi"""
+
+
 def driver(config, target, capture_wasm=False):
     namespace = config["namespace"]
+    milestones = "".join(milestone_driver(index, entry) for index, entry in enumerate(target["milestones"]))
     contracts = "\n".join(
         f'rocq compile -q "$@" spec/{item["module"]}.v >&2' for item in target["contracts"]
     )
@@ -169,6 +278,9 @@ set -- -R "$theories" Wasm -Q spec Specs -Q proof {namespace} -Q trusted Trusted
 printf '@@ stage contracts\\n'
 {contracts}
 
+printf '@@ stage headline\\n'
+rocq compile -q "$@" trusted/Headline.v >&2
+
 printf '@@ stage proof\\n'
 rocq compile -q "$@" proof/ArtifactBytes.v >&2
 for file in $(rocq dep -sort "$@" proof/*.v | tr ' ' '\\n' | grep '^proof/'); do
@@ -176,16 +288,7 @@ for file in $(rocq dep -sort "$@" proof/*.v | tr ' ' '\\n' | grep '^proof/'); do
         rocq compile -q "$@" "$file" >&2
     fi
 done
-
-printf '@@ stage accept\\n'
-printf '@@ assumptions-begin\\n'
-rocq compile -q "$@" trusted/Accept.v
-printf '@@ assumptions-end\\n'
-
-printf '@@ stage check\\n'
-printf '@@ context-begin\\n'
-rocqchk -silent -o "$@" Trusted.Accept 2>&1
-printf '@@ context-end\\n'
+{milestones}
 {export_wasm}
 printf '@@ stage done\\n'
 """
@@ -201,7 +304,10 @@ def prepare(work, config, name, trusted, submission, capture_wasm=False):
         shutil.copyfile(path, work / "proof" / file_name)
     for item in target["artifacts"]:
         shutil.copyfile(regular_file(submission / item["wat"]), work / "wat" / f"{item['name']}.wat")
-    (work / "trusted" / "Accept.v").write_text(accept_file(config, target))
+    (work / "trusted" / "Headline.v").write_text(headline_file(target))
+    for index, entry in enumerate(target["milestones"]):
+        (work / "trusted" / f"Has{index}.v").write_text(probe_file(config, target, entry))
+        (work / "trusted" / f"Accept{index}.v").write_text(accept_file(config, target, entry))
     (work / "run.sh").write_text(driver(config, target, capture_wasm))
 
 
@@ -218,17 +324,25 @@ def run(work, image):
 
 
 def parse_output(text):
-    """Split the driver's stdout into its marked parts."""
-    result = {"stage": None, "wasm_tools": None, "sha256": [], "wasm": [], "assumptions": None, "context": None}
+    """Split the driver's stdout into its marked parts. Assumption and
+    checker blocks belong to the milestone named before them."""
+    result = {"stage": None, "wasm_tools": None, "sha256": [], "wasm": [], "milestones": {}}
     block = None
+    current = None
     lines = []
     for line in text.splitlines():
         if line.startswith("@@ "):
             marker = line[3:]
-            if marker in ("assumptions-begin", "context-begin"):
+            if marker.startswith("milestone "):
+                current = {"open": False, "assumptions": None, "context": None}
+                result["milestones"][marker[10:]] = current
+            elif marker.startswith("open ") and current is not None:
+                current["open"] = True
+            elif marker in ("assumptions-begin", "context-begin"):
                 block, lines = marker.split("-")[0], []
             elif marker in ("assumptions-end", "context-end"):
-                result[block] = lines
+                if current is not None:
+                    current[block] = lines
                 block = None
             elif marker.startswith("stage "):
                 result["stage"] = marker[6:]
@@ -305,13 +419,44 @@ def check_target(config, name, trusted, submission, image, any_wasm_tools, allow
         raise Rejected(f"Expected wasm-tools {expected}, found {report['wasm_tools']}")
     if process.returncode != 0 or report["stage"] != "done":
         stage = STAGES.get(report["stage"], report["stage"] or "starting")
-        raise Rejected(f"Failed while {stage}", report)
-    try:
-        printed = printed_assumptions(report["assumptions"])
-        report["axioms"] = check_assumptions(printed, checked_axioms(report["context"]), allowlist)
-    except Rejected as error:
-        raise Rejected(error.args[0], report)
+        current = list(report["milestones"])[-1:] if report["stage"] in ("accept", "check") else []
+        raise Rejected(f"Failed while {stage}" + "".join(f" for {item}" for item in current), report)
+    target = config["targets"][name]
+    if list(report["milestones"]) != [entry["id"] for entry in target["milestones"]]:
+        raise Rejected("Incomplete milestone output in replay", report)
+    report["proved"], report["open"], axioms = [], [], set()
+    for identifier, result in report["milestones"].items():
+        if result["open"]:
+            report["open"].append(identifier)
+            continue
+        try:
+            printed = printed_assumptions(result["assumptions"])
+            result["axioms"] = check_assumptions(printed, checked_axioms(result["context"]), allowlist)
+        except Rejected as error:
+            raise Rejected(f"{identifier}: {error.args[0]}", report)
+        report["proved"].append(identifier)
+        axioms.update(result["axioms"])
+    report["axioms"] = sorted(axioms)
+    report["accepted"] = not report["open"]
     return report
+
+
+def required_milestones(target, obligation, base_proved):
+    """What a proof pull request must prove: the milestone it claims, or
+    every milestone for a whole-target claim, and every milestone the base
+    branch already proves."""
+    ids = [entry["id"] for entry in target["milestones"]]
+    if obligation and obligation not in ids:
+        raise Rejected(f"{obligation} is not a milestone in the base branch's milestones.json. "
+                       "Land its scope first.")
+    claimed = [obligation] if obligation else ids
+    return [identifier for identifier in ids if identifier in claimed or identifier in base_proved]
+
+
+def check_required(report, required):
+    missing = [identifier for identifier in required if identifier not in report["proved"]]
+    if missing:
+        raise Rejected("Not proved: " + ", ".join(missing), report)
 
 
 def bundle_target(target, report):
@@ -336,7 +481,7 @@ def write_bundle(destination, revision, image_id, config, reports):
     if not reports:
         raise Rejected("No checked targets to publish")
     destination.mkdir()
-    manifest = {"schema_version": 1, "revision": revision, "checker_image_id": image_id, "targets": {}}
+    manifest = {"schema_version": 2, "revision": revision, "checker_image_id": image_id, "targets": {}}
     for name, report in reports.items():
         target = config["targets"][name]
         folder = destination / name
@@ -345,7 +490,16 @@ def write_bundle(destination, revision, image_id, config, reports):
             (folder / f"{artifact}.wasm").write_bytes(wasm)
         manifest["targets"][name] = {
             "statement": target["statement"],
-            "theorem": f"{config['namespace']}.{target['proof']}.artifact_accepted",
+            "accepted": report["accepted"],
+            "milestones": [
+                {"id": entry["id"],
+                 "statement": milestone_statement(target, entry),
+                 "theorem": f"{config['namespace']}.{target['proof']}.{entry['theorem']}",
+                 "status": "proved" if entry["id"] in report["proved"] else "open",
+                 "assumptions": report["milestones"][entry["id"]].get("axioms", []),
+                 "requires": entry["requires"]}
+                for entry in target["milestones"]
+            ],
             "contracts": target["contracts"],
             "wasm_tools": report["wasm_tools"],
             "assumptions": report["axioms"],
@@ -358,9 +512,9 @@ def write_bundle(destination, revision, image_id, config, reports):
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def summary(name, statement, report, error=None):
+def summary(name, target, report, error=None):
     lines = [f"### Acceptance: {name}", ""]
-    lines.append(f"Statement: `{statement}`")
+    lines.append(f"Statement: `{target['statement']} ...`")
     if report and report.get("wasm_tools"):
         lines.append(f"Assembler: `{report['wasm_tools']}`")
     lines.append("")
@@ -368,10 +522,18 @@ def summary(name, statement, report, error=None):
         lines += ["| Artifact | SHA-256 |", "| --- | --- |"]
         lines += [f"| `{artifact}` | `{digest}` |" for artifact, digest in report["sha256"]]
         lines.append("")
+    if report and "proved" in report:
+        lines += ["| Milestone | Statement | Status |", "| --- | --- | --- |"]
+        lines += [f"| `{entry['id']}` | `{milestone_statement(target, entry)}` | "
+                  f"{'proved' if entry['id'] in report['proved'] else 'open'} |" for entry in target["milestones"]]
+        lines.append("")
     if error:
         lines.append(f"**Rejected.** {error}")
-    else:
+    elif report["accepted"]:
         lines.append("**Accepted.** Assumptions: " + ", ".join(f"`{axiom}`" for axiom in report["axioms"]))
+    else:
+        lines.append("**Checked, open milestones remain.** Assumptions: "
+                     + (", ".join(f"`{axiom}`" for axiom in report["axioms"]) or "none"))
     return "\n".join(lines) + "\n"
 
 
@@ -387,7 +549,14 @@ def main(argv=None):
                         help="accept any wasm-tools version, for local tests")
     parser.add_argument("--replay-bundle", type=Path,
                         help="export checked Wasm and a manifest to a new directory")
+    parser.add_argument("--require", choices=["checked", "claim"], default="checked",
+                        help="checked: every milestone the proof defines must check (default). "
+                        "claim: also require the claimed milestone, or every milestone without "
+                        "--obligation, and every milestone the trusted tree proves")
+    parser.add_argument("--obligation", default="", help="the milestone a proof pull request claims")
     args = parser.parse_args(argv)
+    if args.require == "claim" and args.all:
+        parser.error("--require claim checks one --target")
 
     trusted, submission = args.trusted.resolve(), args.submission.resolve()
     config = load_config(trusted)
@@ -413,23 +582,36 @@ def main(argv=None):
             write_summary(f"### Acceptance: {name}\n\n**Rejected.** {message}\n")
             status = 1
             continue
-        statement = f"{config['targets'][name]['statement']} ..."
+        target = config["targets"][name]
         try:
+            required = []
+            if args.require == "claim":
+                try:
+                    base = check_target(config, name, trusted, trusted, image, args.any_wasm_tools, allowlist)
+                except Rejected as error:
+                    raise Rejected(f"The base branch doesn't check: {error.args[0]}")
+                print(f"{name}: base branch proves " + (", ".join(base["proved"]) or "no milestones"))
+                required = required_milestones(target, args.obligation.strip(), base["proved"])
             report = check_target(config, name, trusted, submission, image, args.any_wasm_tools, allowlist,
                                   capture_wasm=bool(args.replay_bundle))
+            check_required(report, required)
             if args.replay_bundle:
                 report["checked_wasm"] = bundle_target(config["targets"][name], report)
                 reports[name] = report
         except Rejected as error:
             report = error.args[1] if len(error.args) > 1 else None
             print(f"::error::{name}: {error.args[0]}")
-            write_summary(summary(name, statement, report, error.args[0]))
+            write_summary(summary(name, target, report, error.args[0]))
             status = 1
             continue
         for artifact, digest in report["sha256"]:
             print(f"{name}: {artifact} sha256 {digest}")
-        print(f"{name}: accepted with " + ", ".join(report["axioms"]))
-        write_summary(summary(name, statement, report))
+        for identifier in report["proved"]:
+            print(f"{name}: {identifier} proved with " + ", ".join(report["milestones"][identifier]["axioms"]))
+        for identifier in report["open"]:
+            print(f"::notice::{name}: {identifier} is open")
+        print(f"{name}: " + ("accepted" if report["accepted"] else "not accepted yet, open milestones remain"))
+        write_summary(summary(name, target, report))
     if args.replay_bundle and not status:
         write_bundle(args.replay_bundle, revision, image, config, reports)
     return status

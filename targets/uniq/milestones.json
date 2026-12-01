@@ -1,0 +1,12 @@
+{
+  "milestones": [
+    {
+      "id": "uniq.adjacent",
+      "title": "Collapse adjacent runs",
+      "summary": "Write one LF-terminated line for each adjacent run of equal byte lines shorter than 2^20 bytes, including a final line without LF.",
+      "statement": "accepted",
+      "theorem": "artifact_accepted",
+      "requires": ["root.io"]
+    }
+  ]
+}

@@ -4,9 +4,10 @@ Import ListNotations.
 
 Local Open Scope Z_scope.
 
-(* The root byte I/O and argument milestone. This file is the whole statement a proof is
-   accepted against. Every name the statement mentions is defined here, so a
-   submission supplies only the artifact bytes and a proof of `accepted`. *)
+(* The root contract. This file is the whole statement a proof is
+   accepted against. Every name a statement mentions is defined here, so a
+   submission supplies only the artifact bytes and a proof of each milestone
+   statement it proves. `accepted`, at the end, is their conjunction. *)
 
 (* Byte I/O interface, one byte per call.
    read_byte returns a byte from 0 through 255, -1 at end of input, or -2 on
@@ -201,11 +202,11 @@ Definition arg_byte_forwards (root_m : module) : Prop :=
 
 End Execution.
 
-(* The accepted statement. root_bytes is the submitted root.wasm, embedded
+(* The root.io milestone. root_bytes is the submitted root.wasm, embedded
    by the replay environment. The proof is checked against this type exactly:
 
-     Theorem artifact_accepted : RootContract.accepted root_bytes. *)
-Definition accepted (root_bytes : list Byte.byte) : Prop :=
+     Theorem io_accepted : RootContract.io root_bytes. *)
+Definition io (root_bytes : list Byte.byte) : Prop :=
   exists root_m,
     run_parse_module root_bytes = Some root_m /\
     forall (hfc : host_function_class) (memory : BlockUpdateMemory)
@@ -215,3 +216,11 @@ Definition accepted (root_bytes : list Byte.byte) : Prop :=
       @write_forwards hfc memory runtime root_m /\
       @arg_count_forwards hfc memory runtime root_m /\
       @arg_byte_forwards hfc memory runtime root_m.
+
+(* root's headline: the conjunction of its milestones, in the order
+   milestones.json lists them. The acceptance check requires this shape, and
+   accepts root once every milestone's theorem is checked. A scope pull
+   request adds a milestone by defining its statement above, adding it here
+   and registering it in milestones.json. Proved milestones stay checked. *)
+Definition accepted (root_bytes : list Byte.byte) : Prop :=
+  io root_bytes.

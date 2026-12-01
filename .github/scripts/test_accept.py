@@ -23,13 +23,20 @@ class OutputTests(unittest.TestCase):
     def test_markers_and_blocks(self):
         report = accept["parse_output"](
             "@@ stage build\n@@ wasm-tools wasm-tools 1.252.0 (x)\n@@ sha256 cat_bytes abc\n"
+            "@@ milestone cat.copy\n"
             "@@ assumptions-begin\nAxioms:\nclassic : forall P, P\n@@ assumptions-end\n"
             "@@ context-begin\n* Axioms:\n    Stdlib.Logic.Classical_Prop.classic\n@@ context-end\n"
+            "@@ milestone cat.files\n@@ open cat.files\n"
             "@@ stage done\n"
         )
         self.assertEqual(report["stage"], "done")
         self.assertEqual(report["sha256"], [("cat_bytes", "abc")])
-        self.assertEqual(report["assumptions"], ["Axioms:", "classic : forall P, P"])
+        self.assertEqual(list(report["milestones"]), ["cat.copy", "cat.files"])
+        copy, files = report["milestones"]["cat.copy"], report["milestones"]["cat.files"]
+        self.assertEqual(copy["assumptions"], ["Axioms:", "classic : forall P, P"])
+        self.assertFalse(copy["open"])
+        self.assertTrue(files["open"])
+        self.assertIsNone(files["assumptions"])
 
     def test_printed_assumptions_reads_names_and_skips_types(self):
         names = accept["printed_assumptions"]([
@@ -90,12 +97,16 @@ class BundleTests(unittest.TestCase):
             "statement": "Specs.SampleContract.accepted",
             "contracts": [{"module": "SampleContract", "path": "targets/sample/Contract.v"}],
             "artifacts": [{"name": "bytes", "wat": "targets/sample/sample.wat"}],
+            "milestones": [{"id": "sample.all", "statement": "accepted", "theorem": "artifact_accepted",
+                            "requires": []}],
         }
         self.report = accept["parse_output"](
             f"@@ wasm-tools wasm-tools 1.252.0\n@@ sha256 bytes {self.digest}\n"
             f"@@ wasm bytes {self.wasm.hex()}\n@@ stage done\n"
         )
         self.report["axioms"] = []
+        self.report.update(proved=["sample.all"], open=[], accepted=True,
+                           milestones={"sample.all": {"open": False, "axioms": []}})
 
     def test_bundle_contains_the_checked_bytes_for_a_registered_target(self):
         self.report["checked_wasm"] = accept["bundle_target"](self.target, self.report)
@@ -107,7 +118,9 @@ class BundleTests(unittest.TestCase):
             self.assertEqual(manifest["revision"], "revision")
             self.assertEqual(manifest["checker_image_id"], "image")
             entry = manifest["targets"]["sample"]
-            self.assertEqual(entry["theorem"], "RootIO.Sample.artifact_accepted")
+            self.assertTrue(entry["accepted"])
+            self.assertEqual(entry["milestones"][0]["theorem"], "RootIO.Sample.artifact_accepted")
+            self.assertEqual(entry["milestones"][0]["status"], "proved")
             artifact = entry["artifacts"][0]
             self.assertEqual(artifact["sha256"], self.digest)
             self.assertEqual((bundle / artifact["file"]).read_bytes(), self.wasm)
@@ -124,16 +137,45 @@ class GenerationTests(unittest.TestCase):
         self.cat = self.config["targets"]["cat"]
 
     def test_accept_requires_the_exact_type(self):
-        text = accept["accept_file"](self.config, self.cat)
+        text = accept["accept_file"](self.config, self.cat, self.cat["milestones"][0])
+        self.assertIn("let found := type of RootIO.Cat.artifact_accepted in", text)
         self.assertIn(
             "constr_eq found (Specs.CatContract.accepted "
             "RootIO.ArtifactBytes.root_bytes RootIO.ArtifactBytes.cat_bytes)", text)
         self.assertIn("Print Assumptions accepted_proof.", text)
 
+    def test_root_milestone_names_its_own_statement_and_theorem(self):
+        root = self.config["targets"]["root"]
+        text = accept["accept_file"](self.config, root, root["milestones"][0])
+        self.assertIn("type of RootIO.Root.io_accepted", text)
+        self.assertIn("constr_eq found (Specs.RootContract.io RootIO.ArtifactBytes.root_bytes)", text)
+
+    def test_headline_must_be_the_conjunction_in_order(self):
+        target = {
+            "statement": "Specs.RootContract.accepted",
+            "contracts": [{"module": "RootContract", "path": "targets/root/Contract.v"}],
+            "artifacts": [{"name": "root_bytes", "wat": "targets/root/root.wat"}],
+            "milestones": [{"statement": "io"}, {"statement": "exit"}],
+        }
+        text = accept["headline_file"](target)
+        self.assertIn("forall (b0 : list Byte.byte), Specs.RootContract.accepted b0 <-> "
+                      "(Specs.RootContract.io b0 /\\ Specs.RootContract.exit b0)", text)
+        self.assertIn("fun b0 => iff_refl _", text)
+        two = {**self.cat, "milestones": self.cat["milestones"]}
+        self.assertIn("forall (b0 : list Byte.byte) (b1 : list Byte.byte), "
+                      "Specs.CatContract.accepted b0 b1 <-> (Specs.CatContract.accepted b0 b1)",
+                      accept["headline_file"](two))
+
+    def test_probe_output_is_discarded(self):
+        script = accept["driver"](self.config, self.config["targets"]["root"])
+        self.assertIn('rocq compile -q "$@" trusted/Has0.v >/dev/null 2>&1', script)
+        self.assertIn("printf '@@ milestone %s\\n' root.io", script)
+        self.assertIn("printf '@@ open %s\\n' root.io", script)
+
     def test_submission_output_goes_to_stderr(self):
         script = accept["driver"](self.config, self.cat)
         for line in script.splitlines():
-            if "rocq compile" in line and "trusted/Accept.v" not in line:
+            if "rocq compile" in line and "trusted/Accept" not in line and "trusted/Has" not in line:
                 self.assertTrue(line.rstrip().endswith(">&2"), line)
 
     def test_sources_skip_contract_and_artifact_bytes(self):
@@ -167,41 +209,195 @@ From Specs Require Import RootContract.
 CHEATS = {
     "weaker type": {
         "targets/root/Root.v": ROOT_HEADER + """From Wasm Require Import binary_format_parser.
-Theorem artifact_accepted : exists m, run_parse_module root_bytes = Some m.
+Theorem io_accepted : exists m, run_parse_module root_bytes = Some m.
 Proof. eexists. vm_compute. reflexivity. Qed.
 """,
     },
     "axiom in a separate file": {
-        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : RootContract.accepted root_bytes.\n",
+        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : RootContract.io root_bytes.\n",
         "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : RootContract.accepted root_bytes.
+Theorem io_accepted : RootContract.io root_bytes.
 Proof. exact cheat. Qed.
 """,
     },
     "axiom named like an allowlisted one": {
         "targets/root/Cheat.v": ROOT_HEADER + """Module Classical_Prop.
-Axiom classic : RootContract.accepted root_bytes.
+Axiom classic : RootContract.io root_bytes.
 End Classical_Prop.
 """,
         "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : RootContract.accepted root_bytes.
+Theorem io_accepted : RootContract.io root_bytes.
 Proof. exact Classical_Prop.classic. Qed.
 """,
     },
+    "milestone theorem missing": {
+        "targets/root/Root.v": ROOT_HEADER + "Definition unrelated := 0.\n",
+    },
     "admitted proof": {
-        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted root_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """Theorem io_accepted : RootContract.io root_bytes.
 Proof. Admitted.
 """,
     },
     "weakened Contract.v in the submission": {
         "targets/root/Contract.v": """From Stdlib Require Import List Strings.Byte.
-Definition accepted (root_bytes : list Byte.byte) : Prop := True.
+Definition io (root_bytes : list Byte.byte) : Prop := True.
+Definition accepted (root_bytes : list Byte.byte) : Prop := io root_bytes.
 """,
-        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted root_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """Theorem io_accepted : RootContract.io root_bytes.
 Proof. exact I. Qed.
 """,
     },
 }
+
+
+FAKE_WASM_TOOLS = """#!/bin/sh
+case "$1" in
+    --version) echo "wasm-tools 1.252.0 (fake)" ;;
+    parse) cp "$2" "$4" ;;
+esac
+"""
+
+# Stands in for Rocq. `rocq dep` lists the proof files it's given. A Has<n>.v
+# probe compiles when the theorem it checks is in FAKE_THEOREMS. An
+# Accept<n>.v fails for a theorem in FAKE_WRONG and otherwise prints one
+# allowlisted axiom, as Print Assumptions would.
+FAKE_ROCQ = r"""#!/bin/sh
+command=$1; shift
+for last; do :; done
+if [ "$command" = dep ]; then
+    for arg; do case "$arg" in proof/*.v) printf '%s ' "$arg" ;; esac; done
+    echo; exit 0
+fi
+case "$last" in
+    trusted/Has*.v)
+        theorem=$(sed -n 's/^Check .*\.\([A-Za-z_0-9]*\)\.$/\1/p' "$last")
+        case ",$FAKE_THEOREMS," in *",$theorem,"*) exit 0 ;; *) echo "not found" >&2; exit 1 ;; esac ;;
+    trusted/Accept*.v)
+        theorem=$(sed -n 's/^Definition accepted_proof : .* := .*\.\([A-Za-z_0-9]*\)\.$/\1/p' "$last")
+        case ",$FAKE_WRONG," in *",$theorem,"*) echo "type mismatch" >&2; exit 1 ;; esac
+        printf '%s\n' 'Axioms:' 'Classical_Prop.classic : forall P : Prop, P \\/ ~ P' ;;
+esac
+"""
+
+FAKE_ROCQCHK = """#!/bin/sh
+printf '%s\\n' 'CONTEXT SUMMARY' '===============' '' '* Theory: Set is predicative' '' \\
+    '* Axioms:' '    Stdlib.Logic.Classical_Prop.classic'
+"""
+
+
+class FakeToolchainTests(unittest.TestCase):
+    """Run the generated driver with stand-ins for Rocq and wasm-tools, to
+    check the milestone markers end to end without the checker image."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        root = Path(self.directory.name)
+        self.tree = root / "tree"
+        folder = self.tree / "targets" / "sample"
+        folder.mkdir(parents=True)
+        (self.tree / ".github").mkdir()
+        (self.tree / ".github" / "targets.json").write_text(json.dumps({
+            "wasm_tools": "1.252.0", "namespace": "RootIO",
+            "targets": {"sample": {
+                "contracts": [{"module": "SampleContract", "path": "targets/sample/Contract.v"}],
+                "sources": ["targets/sample"], "proof": "Sample",
+                "statement": "Specs.SampleContract.accepted",
+                "artifacts": [{"name": "sample_bytes", "wat": "targets/sample/sample.wat"}],
+            }},
+        }))
+        (folder / "milestones.json").write_text(json.dumps({"milestones": [
+            {"id": "sample.first", "title": "", "summary": "", "statement": "first",
+             "theorem": "first_accepted", "requires": []},
+            {"id": "sample.second", "title": "", "summary": "", "statement": "second",
+             "theorem": "second_accepted", "requires": ["sample.first"]},
+        ]}))
+        (folder / "Contract.v").write_text("")
+        (folder / "Sample.v").write_text("")
+        (folder / "sample.wat").write_text("(module)")
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        for name, text in (("wasm-tools", FAKE_WASM_TOOLS), ("rocq", FAKE_ROCQ), ("rocqchk", FAKE_ROCQCHK)):
+            (bin_dir / name).write_text(text)
+            (bin_dir / name).chmod(0o755)
+        self.environment = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "WASMCERT": str(root),
+                            "FAKE_THEOREMS": "", "FAKE_WRONG": ""}
+        self.saved = {key: os.environ.get(key) for key in self.environment}
+        self.config = accept["load_config"](self.tree)
+
+    def tearDown(self):
+        for key, value in self.saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.directory.cleanup()
+
+    def check(self, theorems, wrong=""):
+        os.environ.update({**self.environment, "FAKE_THEOREMS": theorems, "FAKE_WRONG": wrong})
+        return accept["check_target"](self.config, "sample", self.tree, self.tree, None, False, ALLOWLIST)
+
+    def test_every_milestone_proved_accepts_the_target(self):
+        report = self.check("first_accepted,second_accepted")
+        self.assertEqual(report["proved"], ["sample.first", "sample.second"])
+        self.assertEqual(report["open"], [])
+        self.assertTrue(report["accepted"])
+        self.assertEqual(report["axioms"], ["Stdlib.Logic.Classical_Prop.classic"])
+
+    def test_a_milestone_without_its_theorem_is_open(self):
+        report = self.check("first_accepted")
+        self.assertEqual(report["proved"], ["sample.first"])
+        self.assertEqual(report["open"], ["sample.second"])
+        self.assertFalse(report["accepted"])
+        self.assertEqual(self.check("")["open"], ["sample.first", "sample.second"])
+
+    def test_a_defined_theorem_that_does_not_check_is_rejected(self):
+        with self.assertRaisesRegex(Rejected, "exactly the contract's type for sample.second"):
+            self.check("first_accepted,second_accepted", wrong="second_accepted")
+
+    def test_claimed_and_base_milestones_are_required(self):
+        target = self.config["targets"]["sample"]
+        required = accept["required_milestones"]
+        self.assertEqual(required(target, "sample.second", []), ["sample.second"])
+        self.assertEqual(required(target, "sample.second", ["sample.first"]), ["sample.first", "sample.second"])
+        self.assertEqual(required(target, "", []), ["sample.first", "sample.second"])
+        with self.assertRaisesRegex(Rejected, "Land its scope first"):
+            required(target, "sample.third", [])
+        report = self.check("second_accepted")
+        accept["check_required"](report, required(target, "sample.second", []))
+        with self.assertRaisesRegex(Rejected, "Not proved: sample.first"):
+            accept["check_required"](report, required(target, "sample.second", ["sample.first"]))
+
+
+class MilestoneRegistryTests(unittest.TestCase):
+    def registry(self, milestones):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        folder = Path(directory.name) / "targets" / "root"
+        folder.mkdir(parents=True)
+        (folder / "milestones.json").write_text(json.dumps({"milestones": milestones}))
+        return Path(directory.name)
+
+    def test_every_registered_target_lists_its_milestones(self):
+        config = accept["load_config"](REPO)
+        for name, target in config["targets"].items():
+            with self.subTest(target=name):
+                self.assertTrue(all(entry["id"].startswith(name + ".") for entry in target["milestones"]))
+        self.assertEqual([entry["id"] for entry in config["targets"]["root"]["milestones"]], ["root.io"])
+
+    def test_bad_milestones_are_rejected(self):
+        good = {"id": "root.io", "statement": "io", "theorem": "io_accepted", "requires": []}
+        for milestones in (
+            [],
+            [{**good, "id": "cat.copy"}],
+            [{**good, "id": "root.IO"}],
+            [{**good, "statement": "io b"}],
+            [{**good, "theorem": "Root.io_accepted"}],
+            [good, {**good, "id": "root.exit"}],
+            [{**good, "requires": "root.args"}],
+        ):
+            with self.subTest(milestones=milestones), self.assertRaises(Rejected):
+                accept["load_milestones"](self.registry(milestones), "root")
+        self.assertEqual(accept["load_milestones"](self.registry([good]), "root"), [good])
 
 
 def toolchain_ready():
@@ -223,7 +419,9 @@ class ReplayTests(unittest.TestCase):
                            shell=True, check=True)
             for path, text in (changes or {}).items():
                 (submission / path).write_text(text)
-            return accept["check_target"](config, target, REPO, submission, None, True, allowlist)
+            report = accept["check_target"](config, target, REPO, submission, None, True, allowlist)
+            accept["check_required"](report, [entry["id"] for entry in config["targets"][target]["milestones"]])
+            return report
 
     def test_real_proofs_are_accepted(self):
         for target in ("root", "cat"):

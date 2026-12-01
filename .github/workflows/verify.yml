@@ -60,12 +60,15 @@ jobs:
             sh -ec 'work=$(mktemp -d); tar -xf - -C "$work"; cd "$work"; exec opam exec -- sh "$1"' \
             sh "targets/$TARGET/verify.sh"
       # The acceptance check runs the base branch's checker, targets.json,
-      # allowlist and Contract.v files. Only the proof sources and .wat files
-      # come from the pull request.
+      # milestones.json, allowlist and Contract.v files. Only the proof
+      # sources and .wat files come from the pull request. It requires the
+      # claimed milestone (every milestone without an Obligation: line) and
+      # every milestone the base branch proves.
       - name: Check the ${{ steps.submission.outputs.target }} proof against its contract
         if: steps.submission.outputs.kind == 'proof'
         env:
           TARGET: ${{ steps.submission.outputs.target }}
+          OBLIGATION: ${{ steps.submission.outputs.obligation }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         shell: bash
         run: |
@@ -83,4 +86,5 @@ jobs:
             exit 0
           fi
           python3 "$trusted/.github/scripts/accept.py" --trusted "$trusted" \
-            --submission "$PWD" --target "$TARGET" --image lefttoprove-verifier
+            --submission "$PWD" --target "$TARGET" --image lefttoprove-verifier \
+            --require claim --obligation "$OBLIGATION"
