@@ -1,16 +1,18 @@
-From Stdlib Require Import List Strings.Byte.
+From Stdlib Require Import List NArith ZArith Strings.Byte Strings.String.
+From Wasm Require Import datatypes operations opsem binary_format_parser.
 From Specs Require Import RootContract.
-Import ListNotations.
+Import ListNotations RootContract.
 
-(* Milestone 1: finite trace contract for stdin-only byte copy through the
-   root byte I/O interface, one byte per call. *)
-Import RootContract.
+(* Milestone 1: stdin-only byte copy through the root byte I/O interface,
+   one byte per call. This file is the whole statement a proof is accepted
+   against. Every name it mentions is defined here or in RootContract, so a
+   submission supplies only the artifact bytes and a proof of `accepted`. *)
 
 Inductive copy_outcome :=
-| Copied (stdout : list byte)
-| Failed (stdout : list byte).
+| Copied (stdout : list Byte.byte)
+| Failed (stdout : list Byte.byte).
 
-Definition prepend (value : byte) (outcome : copy_outcome) : copy_outcome :=
+Definition prepend (value : Byte.byte) (outcome : copy_outcome) : copy_outcome :=
   match outcome with
   | Copied stdout => Copied (value :: stdout)
   | Failed stdout => Failed (value :: stdout)
@@ -32,12 +34,6 @@ Fixpoint copy_spec (reads : list read_event) (writes : list bool)
       end
   end.
 
-Definition implements_copy
-    (runs : list read_event -> list bool -> copy_outcome -> Prop) : Prop :=
-  forall reads writes outcome,
-    (exists specified, copy_spec reads writes = Some specified) ->
-    (runs reads writes outcome <-> copy_spec reads writes = Some outcome).
-
 Example preserves_nul :
   copy_spec [NextByte Byte.x00; NextByte Byte.x61; EndOfInput] [true; true]
   = Some (Copied [Byte.x00; Byte.x61]).
@@ -52,6 +48,168 @@ Example preserves_prefix_on_read_error :
   copy_spec [NextByte Byte.x61; ReadError] [true] = Some (Failed [Byte.x61]).
 Proof. reflexivity. Qed.
 
-(* Full profile: success for finite input with conforming, progressing streams. *)
-Definition implements_identity (run : list byte -> list byte -> Prop) : Prop :=
-  forall input output, run input output <-> output = input.
+(* `copy` returns 0 after copying to end of input and 1 after a failure. *)
+Definition status (outcome : copy_outcome) : Z :=
+  match outcome with Copied _ => 0 | Failed _ => 1 end.
+
+Definition written (outcome : copy_outcome) : list Byte.byte :=
+  match outcome with Copied stdout | Failed stdout => stdout end.
+
+Definition i32 (n : Z) : value := word (Wasm_int.Int32.repr n).
+Definition byte_value (b : Byte.byte) : value := i32 (Z.of_N (Byte.to_N b)).
+
+(* cat's imports: root.read_byte and root.write_byte are root's exports.
+   Other imports, such as root_host.fail for the command shim, are linked to
+   arbitrary addresses, so `copy` must not depend on them. *)
+Definition cat_imports (root_read root_write : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  module_name = byte_name "root" ->
+  (import_name = byte_name "read_byte" -> address = root_read) /\
+  (import_name = byte_name "write_byte" -> address = root_write).
+
+Section Execution.
+Context {hfc : host_function_class} {memory : BlockUpdateMemory}
+        {runtime : @host hfc memory}.
+
+Definition machine := (host_state * store_record)%type.
+
+(* Non-vacuity: some store and instances satisfy every linking hypothesis of
+   the statement at once. *)
+Definition cat_linkable (root_m cat_m : module) : Prop :=
+  exists (s : store_record) root_inst cat_inst adapter_read adapter_write
+         root_read root_write entry,
+    linked s root_m root_inst (root_imports adapter_read adapter_write) /\
+    linked s cat_m cat_inst (cat_imports root_read root_write) /\
+    exported root_m root_inst "read_byte" root_read /\
+    exported root_m root_inst "write_byte" root_write /\
+    exported cat_m cat_inst "copy" entry.
+
+Section Host.
+(* The host model. stdin and stdout are any views of the host state as byte
+   streams, and the adapter functions are any addresses. *)
+Variables (stdin stdout : host_state -> list Byte.byte)
+          (adapter_read adapter_write : funcaddr).
+
+(* One adapter read, called from any frame, returns the encoded event.
+   It leaves stdout alone. A byte is taken from the front of stdin; end of
+   input happens only on empty stdin; a failed read consumes nothing. *)
+Definition read_call (q : machine) (event : read_event) (q' : machine) : Prop :=
+  (forall f, reduce_trans (fst q, snd q, f, invocation adapter_read [])
+                          (fst q', snd q', f, [v_to_e (i32 (read_result event))])) /\
+  stdout (fst q') = stdout (fst q) /\
+  match event with
+  | NextByte b => stdin (fst q) = b :: stdin (fst q')
+  | EndOfInput => stdin (fst q) = [] /\ stdin (fst q') = []
+  | ReadError => stdin (fst q') = stdin (fst q)
+  end.
+
+(* One adapter write of byte b, called from any frame, returns the encoded
+   result. It leaves stdin alone, and appends b to stdout when it reports
+   success and nothing when it reports failure. *)
+Definition write_call (q : machine) (b : Byte.byte) (ok : bool) (q' : machine) : Prop :=
+  (forall f, reduce_trans (fst q, snd q, f, invocation adapter_write [byte_value b])
+                          (fst q', snd q', f, [v_to_e (i32 (write_result ok))])) /\
+  stdin (fst q') = stdin (fst q) /\
+  stdout (fst q') = stdout (fst q) ++ (if ok then [b] else []).
+
+(* `serves good q reads writes q'`: starting in q, the host answers the
+   reads and writes of a byte-at-a-time copy with these events, in states
+   where `good` holds before every call, and ends in q'. The lists may run
+   past the point where copying stops; copy_spec ignores the rest. *)
+Inductive serves (good : machine -> Prop)
+  : machine -> list read_event -> list bool -> machine -> Prop :=
+| serves_end q q' reads writes :
+    good q -> read_call q EndOfInput q' ->
+    serves good q (EndOfInput :: reads) writes q'
+| serves_read_error q q' reads writes :
+    good q -> read_call q ReadError q' ->
+    serves good q (ReadError :: reads) writes q'
+| serves_write_error q mid q' b reads writes :
+    good q -> read_call q (NextByte b) mid ->
+    good mid -> write_call mid b false q' ->
+    serves good q (NextByte b :: reads) (false :: writes) q'
+| serves_byte q mid next q' b reads writes :
+    good q -> read_call q (NextByte b) mid ->
+    good mid -> write_call mid b true next ->
+    serves good next reads writes q' ->
+    serves good q (NextByte b :: reads) (true :: writes) q'.
+
+End Host.
+
+(* Both instances are linked in the state's store. *)
+Definition cat_linked (root_m cat_m : module) (root_inst cat_inst : moduleinst)
+    (adapter_read adapter_write root_read root_write : funcaddr) (q : machine) : Prop :=
+  linked (snd q) root_m root_inst (root_imports adapter_read adapter_write) /\
+  linked (snd q) cat_m cat_inst (cat_imports root_read root_write).
+
+(* Every trace. For every host trace that keeps both instances linked,
+   calling cat's `copy` export from any frame runs from the first to the last
+   state of the trace and returns the status of copy_spec's outcome. stdout
+   gains exactly the bytes written, which are a prefix of stdin, and after
+   success they are all of stdin and stdin is empty. *)
+Definition copies_traces (root_m cat_m : module) : Prop :=
+  forall stdin stdout root_inst cat_inst
+         adapter_read adapter_write root_read root_write entry,
+    exported root_m root_inst "read_byte" root_read ->
+    exported root_m root_inst "write_byte" root_write ->
+    exported cat_m cat_inst "copy" entry ->
+    forall q reads writes q',
+      serves stdin stdout adapter_read adapter_write
+        (cat_linked root_m cat_m root_inst cat_inst
+           adapter_read adapter_write root_read root_write)
+        q reads writes q' ->
+      exists outcome,
+        copy_spec reads writes = Some outcome /\
+        (forall caller,
+           reduce_trans (fst q, snd q, caller, invocation entry [])
+                        (fst q', snd q', caller, [v_to_e (i32 (status outcome))])) /\
+        stdout (fst q') = stdout (fst q) ++ written outcome /\
+        (exists rest, stdin (fst q) = written outcome ++ rest) /\
+        match outcome with
+        | Copied copied => stdin (fst q) = copied /\ stdin (fst q') = []
+        | Failed _ => True
+        end.
+
+(* Finite stdin. `ready` is any invariant the host keeps between calls that
+   implies both instances are linked. From a ready state every read returns
+   the next stdin byte, or -1 on empty stdin, and every write succeeds. Then
+   calling `copy` from any ready state returns 0, stdout gains all of stdin,
+   and stdin ends empty. *)
+Definition copies_stdin (root_m cat_m : module) : Prop :=
+  forall stdin stdout (ready : machine -> Prop) root_inst cat_inst
+         adapter_read adapter_write root_read root_write entry,
+    exported root_m root_inst "read_byte" root_read ->
+    exported root_m root_inst "write_byte" root_write ->
+    exported cat_m cat_inst "copy" entry ->
+    (forall q, ready q ->
+       cat_linked root_m cat_m root_inst cat_inst
+         adapter_read adapter_write root_read root_write q) ->
+    (forall q, ready q -> exists q', ready q' /\
+       read_call stdin stdout adapter_read q
+         (match stdin (fst q) with [] => EndOfInput | b :: _ => NextByte b end) q') ->
+    (forall q b, ready q -> exists q', ready q' /\
+       write_call stdin stdout adapter_write q b true q') ->
+    forall q, ready q ->
+      exists q',
+        (forall caller,
+           reduce_trans (fst q, snd q, caller, invocation entry [])
+                        (fst q', snd q', caller, [v_to_e (i32 0)])) /\
+        stdout (fst q') = stdout (fst q) ++ stdin (fst q) /\
+        stdin (fst q') = [].
+
+End Execution.
+
+(* The accepted statement. root_bytes is the assembled targets/root/root.wat
+   and cat_bytes is the submitted cat.wasm, embedded by the replay
+   environment. The proof is checked against this type exactly:
+
+     Theorem artifact_accepted : CatContract.accepted root_bytes cat_bytes. *)
+Definition accepted (root_bytes cat_bytes : list Byte.byte) : Prop :=
+  exists root_m cat_m,
+    run_parse_module root_bytes = Some root_m /\
+    run_parse_module cat_bytes = Some cat_m /\
+    forall (hfc : host_function_class) (memory : BlockUpdateMemory)
+           (runtime : @host hfc memory),
+      @cat_linkable hfc memory root_m cat_m /\
+      @copies_traces hfc memory runtime root_m cat_m /\
+      @copies_stdin hfc memory runtime root_m cat_m.

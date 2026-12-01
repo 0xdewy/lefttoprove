@@ -1,10 +1,10 @@
 From Stdlib Require Import List NArith ZArith Lia Strings.Byte Strings.String
   Relations.Relation_Operators.
 From Wasm Require Import binary_format_parser opsem.
-From RootIO Require Import ArtifactBytes Root.
+From RootIO Require Import ArtifactBytes Steps Root.
 From Specs Require Import RootContract CatContract.
 
-Import ListNotations.
+Import ListNotations RootContract.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
@@ -23,8 +23,8 @@ Definition classify_path :=
    get_byte; literal 255; compare_i32 (ROI_gt SX_U); BI_br_if 1%N; BI_drop] ++ write_path.
 Definition loop_body := [BI_call 0%N; set_byte] ++ classify_path.
 Definition copy_loop := BI_loop empty_block loop_body.
-Definition copy_code :=
-  Build_module_func 0%N [word_type] [BI_block result_block [copy_loop; BI_unreachable]].
+Definition copy_body := [BI_block result_block [copy_loop; BI_unreachable]].
+Definition copy_code := Build_module_func 0%N [word_type] copy_body.
 Definition start_type := Tf [] [].
 Definition start_code :=
   Build_module_func 2%N [] [BI_call 3%N; BI_if empty_block [BI_call 2%N; BI_unreachable] []].
@@ -63,41 +63,139 @@ Lemma read_gt_byte r :
   match r with ReadByte _ => false | _ => true end.
 Proof. destruct r as [b | |]; [destruct b | |]; reflexivity. Qed.
 
+(* Inverting `linked` and `exported` for the decoded module. *)
+Section Linking.
+Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
+
+Lemma cat_linked_shape (s : store_record) inst root_read root_write :
+  linked s cat_module inst (cat_imports root_read root_write) ->
+  exists fail copy start,
+    inst_funcs inst = [root_read; root_write; fail; copy; start] /\
+    lookup_N (s_funcs s) copy = Some (FC_func_native read_type inst copy_code).
+Proof.
+  intros [_ [imports [own [Hfuncs [Himports Hown]]]]].
+  cbn [mod_imports mod_funcs cat_module] in Himports, Hown.
+  invert_forall2.
+  cbn [imp_module imp_name] in *.
+  match goal with
+  | H1 : (exists _, _) /\ cat_imports _ _ _ (byte_name "read_byte") ?a,
+    H2 : (exists _, _) /\ cat_imports _ _ _ (byte_name "write_byte") ?b |- _ =>
+      destruct H1 as [_ H1]; destruct H2 as [_ H2];
+      pose proof (proj1 (H1 eq_refl) eq_refl); pose proof (proj2 (H2 eq_refl) eq_refl); subst a b
+  end.
+  match goal with
+  | H1 : exists _, _ /\ lookup_N _ ?c = Some (FC_func_native _ _ copy_code),
+    H2 : exists _, _ /\ lookup_N _ ?t = Some (FC_func_native _ _ start_code),
+    H3 : (exists _, _) /\ cat_imports _ _ _ (byte_name "fail") ?x |- _ =>
+      destruct H1 as [t1 [Ht1 Hc]]; cbn in Ht1; injection Ht1 as <-;
+      exists x, c, t; split; assumption
+  end.
+Qed.
+
+Lemma cat_export_copy inst entry :
+  exported cat_module inst "copy" entry ->
+  lookup_N (inst_funcs inst) 3%N = Some entry.
+Proof.
+  intros [index [Hin Hlookup]].
+  destruct Hin as [Heq | [Heq | []]].
+  - injection Heq as <-. exact Hlookup.
+  - vm_compute in Heq. discriminate.
+Qed.
+
+Definition witness_cat_inst :=
+  Build_moduleinst [read_type; write_type; start_type] [2%N; 3%N; 6%N; 4%N; 5%N]
+    [] [] [] [] [] [].
+
+Definition witness_cat_store : store_record :=
+  Build_store_record
+    [FC_func_native read_type witness_inst read_code;
+     FC_func_native write_type witness_inst write_code;
+     FC_func_native read_type witness_inst read_code;
+     FC_func_native write_type witness_inst write_code;
+     FC_func_native read_type witness_cat_inst copy_code;
+     FC_func_native start_type witness_cat_inst start_code;
+     FC_func_native start_type witness_cat_inst start_code] [] [] [] [] [].
+
+Lemma cat_is_linkable : cat_linkable root_module cat_module.
+Proof.
+  exists witness_cat_store, witness_inst, witness_cat_inst, 0%N, 1%N, 2%N, 3%N, 4%N.
+  split.
+  - split; [reflexivity |].
+    exists [0%N; 1%N], [2%N; 3%N]. split; [reflexivity |]. split.
+    + apply Forall2_cons;
+        [split; [eexists; reflexivity | intros _; split; intro Hname;
+          [reflexivity | vm_compute in Hname; discriminate]] |].
+      apply Forall2_cons;
+        [split; [eexists; reflexivity | intros _; split; intro Hname;
+          [vm_compute in Hname; discriminate | reflexivity]] | apply Forall2_nil].
+    + apply Forall2_cons; [eexists; split; reflexivity |].
+      apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
+  - split; [| split; [| split]].
+    + split; [reflexivity |].
+      exists [2%N; 3%N; 6%N], [4%N; 5%N]. split; [reflexivity |]. split.
+      * apply Forall2_cons;
+          [split; [eexists; reflexivity | intros _; split; intro Hname;
+            [reflexivity | vm_compute in Hname; discriminate]] |].
+        apply Forall2_cons;
+          [split; [eexists; reflexivity | intros _; split; intro Hname;
+            [vm_compute in Hname; discriminate | reflexivity]] |].
+        apply Forall2_cons;
+          [split; [eexists; reflexivity | intro Hmodule; vm_compute in Hmodule; discriminate] |].
+        apply Forall2_nil.
+      * apply Forall2_cons; [eexists; split; reflexivity |].
+        apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
+    + exists 2%N. split; [left; reflexivity | reflexivity].
+    + exists 3%N. split; [right; left; reflexivity | reflexivity].
+    + exists 3%N. split; [left; reflexivity | reflexivity].
+Qed.
+
+End Linking.
+
 Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
         {runtime : @host hfc memory}.
 
-Definition machine := (host_state * store_record)%type.
-Definition config := (host_state * store_record * frame * list administrative_instruction)%type.
-Definition at_code (q : machine) f es : config := (fst q, snd q, f, es).
+Lemma get_step q inst n prefix tail :
+  reduce (fst q) (snd q) (slot inst n) (v_to_e_list prefix ++ AI_basic get_byte :: tail)
+    (fst q) (snd q) (slot inst n) (v_to_e_list prefix ++ admin_word n :: tail).
+Proof. apply local_get_step. reflexivity. Qed.
 
-Lemma one_step q f es q' f' es' :
-  reduce (fst q) (snd q) f es (fst q') (snd q') f' es' ->
-  reduce_trans (at_code q f es) (at_code q' f' es').
-Proof. intro Hstep; apply rt_step; exact Hstep. Qed.
-
-Lemma step_then q f es q' f' es' finish :
-  reduce (fst q) (snd q) f es (fst q') (snd q') f' es' ->
-  reduce_trans (at_code q' f' es') finish ->
-  reduce_trans (at_code q f es) finish.
-Proof. intros Hstep Hrun. eapply rt_trans; [apply one_step; exact Hstep | exact Hrun]. Qed.
-
-Lemma lift_run {n} (hole : lholed n) (ctx : list administrative_instruction -> list administrative_instruction) q f es q' f' es' :
-  (forall body, lfill hole body = ctx body) ->
-  reduce_trans (at_code q f es) (at_code q' f' es') ->
-  reduce_trans (at_code q f (ctx es)) (at_code q' f' (ctx es')).
+Lemma set_step q inst old n tail :
+  reduce (fst q) (snd q) (slot inst old) (admin_word n :: AI_basic set_byte :: tail)
+    (fst q) (snd q) (slot inst n) tail.
 Proof.
-  intros Hfill Hrun.
-  set (lift := fun (c : config) =>
-    let '(hs, s, frame, code) := c in (hs, s, frame, ctx code)).
-  change (reduce_trans (lift (at_code q f es)) (lift (at_code q' f' es'))).
-  induction Hrun.
-  - apply rt_step.
-    destruct x as [[[hs s] f0] body], y as [[[hs' s'] f1] body']; simpl in *.
-    eapply r_label; [exact H | apply Hfill | apply Hfill].
-  - apply rt_refl.
-  - eapply rt_trans; eauto.
+  apply (local_set_step q (slot inst old) (slot inst n) 0%N (word n) (word old) [] tail);
+    [reflexivity | cbn; lia | reflexivity].
 Qed.
+
+Lemma compare_step q f prefix a b op test tail :
+  app_relop (Relop_i op) (VAL_int32 a) (VAL_int32 b) = test ->
+  reduce (fst q) (snd q) f
+    (v_to_e_list prefix ++ admin_word a :: admin_word b :: AI_basic (compare_i32 op) :: tail)
+    (fst q) (snd q) f (v_to_e_list prefix ++ admin_word (wasm_bool test) :: tail).
+Proof. apply relop_i32_step. Qed.
+
+Lemma branch_true q f n status index tail :
+  n <> I32.zero ->
+  reduce (fst q) (snd q) f (admin_word status :: admin_word n :: AI_basic (BI_br_if index) :: tail)
+    (fst q) (snd q) f (admin_word status :: AI_basic (BI_br index) :: tail).
+Proof. apply (br_if_true_step q f [word status]). Qed.
+
+Lemma branch_false_drop q f status index tail :
+  reduce_trans (at_code q f (admin_word status :: admin_word I32.zero :: AI_basic (BI_br_if index) ::
+    AI_basic BI_drop :: tail)) (at_code q f tail).
+Proof.
+  eapply step_then; [apply (br_if_false_step q f [word status]) |].
+  apply one_step, (drop_step q f [] (word status)).
+Qed.
+
+Lemma call_one q q' f index address prefix args result tail :
+  lookup_N (inst_funcs (f_inst f)) index = Some address ->
+  reduce_trans (at_code q f (invocation address args))
+               (at_code q' f [admin_word result]) ->
+  reduce_trans (at_code q f (v_to_e_list prefix ++ v_to_e_list args ++ AI_basic (BI_call index) :: tail))
+               (at_code q' f (v_to_e_list prefix ++ admin_word result :: tail)).
+Proof. intros Hlink Hcall. exact (prefix_call q q' f index address prefix args [word result] tail Hlink Hcall). Qed.
 
 Definition instr := AI_basic.
 Definition loop_label body := AI_label 0 [instr copy_loop] body.
@@ -111,90 +209,6 @@ Lemma lift_loop q f es q' f' es' :
 Proof.
   apply (lift_run (LH_rec [] 1 [] (LH_rec [] 0 [instr copy_loop] (LH_base [] []) [instr BI_unreachable]) []) in_loop).
   intro body. simpl. now rewrite List.app_nil_r.
-Qed.
-
-Lemma prefix_call q q' f index address prefix args result tail :
-  lookup_N (inst_funcs (f_inst f)) index = Some address ->
-  reduce_trans (at_code q f (invocation address args))
-               (at_code q' f [admin_word result]) ->
-  reduce_trans (at_code q f (v_to_e_list prefix ++ v_to_e_list args ++ instr (BI_call index) :: tail))
-               (at_code q' f (v_to_e_list prefix ++ admin_word result :: tail)).
-Proof.
-  intros Hlink Hcall.
-  replace (v_to_e_list prefix ++ v_to_e_list args ++ instr (BI_call index) :: tail)
-    with (v_to_e_list prefix ++ (v_to_e_list args ++ [instr (BI_call index)]) ++ tail)
-    by now rewrite <- List.app_assoc.
-  apply (lift_run (LH_base prefix tail) (fun body => v_to_e_list prefix ++ body ++ tail)
-    q f (v_to_e_list args ++ [instr (BI_call index)]) q' f [admin_word result]).
-  - reflexivity.
-  - eapply step_then; [apply call_import; exact Hlink | exact Hcall].
-Qed.
-
-Lemma get_step q inst n prefix tail :
-  reduce (fst q) (snd q) (slot inst n) (v_to_e_list prefix ++ instr get_byte :: tail)
-    (fst q) (snd q) (slot inst n) (v_to_e_list prefix ++ admin_word n :: tail).
-Proof.
-  eapply r_label with (lh := LH_base prefix tail)
-    (es := [instr get_byte]) (es' := [admin_word n]).
-  - apply r_local_get. reflexivity.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
-Lemma set_step q inst old n tail :
-  reduce (fst q) (snd q) (slot inst old) (admin_word n :: instr set_byte :: tail)
-    (fst q) (snd q) (slot inst n) tail.
-Proof.
-  eapply r_label with (lh := LH_base [] tail)
-    (es := [admin_word n; instr set_byte]) (es' := []).
-  - eapply r_local_set with (vd := word old); reflexivity.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
-Lemma compare_step q f prefix a b op test tail :
-  app_relop (Relop_i op) (VAL_int32 a) (VAL_int32 b) = test ->
-  reduce (fst q) (snd q) f
-    (v_to_e_list prefix ++ admin_word a :: admin_word b :: instr (compare_i32 op) :: tail)
-    (fst q) (snd q) f (v_to_e_list prefix ++ admin_word (wasm_bool test) :: tail).
-Proof.
-  intro Htest. subst test.
-  eapply r_label with (lh := LH_base prefix tail)
-    (es := [admin_word a; admin_word b; instr (compare_i32 op)])
-    (es' := [admin_word (wasm_bool (app_relop (Relop_i op) (VAL_int32 a) (VAL_int32 b)))]).
-  - apply r_simple, rs_relop. reflexivity.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
-Lemma branch_true q f n status index tail :
-  n <> I32.zero ->
-  reduce (fst q) (snd q) f (admin_word status :: admin_word n :: instr (BI_br_if index) :: tail)
-    (fst q) (snd q) f (admin_word status :: instr (BI_br index) :: tail).
-Proof.
-  intro Hn.
-  eapply r_label with (lh := LH_base [word status] tail)
-    (es := [admin_word n; instr (BI_br_if index)]) (es' := [instr (BI_br index)]).
-  - apply r_simple, rs_br_if_true. exact Hn.
-  - reflexivity.
-  - reflexivity.
-Qed.
-
-Lemma branch_false_drop q f status index tail :
-  reduce_trans (at_code q f (admin_word status :: admin_word I32.zero :: instr (BI_br_if index) ::
-    instr BI_drop :: tail)) (at_code q f tail).
-Proof.
-  eapply step_then.
-  - eapply r_label with (lh := LH_base [word status] (instr BI_drop :: tail))
-      (es := [admin_word I32.zero; instr (BI_br_if index)]) (es' := []).
-    + apply r_simple, rs_br_if_false. reflexivity.
-    + reflexivity.
-    + reflexivity.
-  - apply one_step.
-    eapply r_label with (lh := LH_base [] tail) (es := [admin_word status; instr BI_drop]) (es' := []).
-    + apply r_simple, rs_drop.
-    + reflexivity.
-    + reflexivity.
 Qed.
 
 Lemma unroll q f :
@@ -251,52 +265,33 @@ Proof.
           read_gt_byte.
 Qed.
 
+Section Linked.
 Context (cat_inst root_inst : moduleinst).
 Context (root_read root_write adapter_read adapter_write : funcaddr).
 Context (cat_read_link : lookup_N (inst_funcs cat_inst) 0%N = Some root_read).
 Context (cat_write_link : lookup_N (inst_funcs cat_inst) 1%N = Some root_write).
-
-Record root_linked (q : machine) : Prop := {
-  root_read_import : lookup_N (inst_funcs root_inst) 0%N = Some adapter_read;
-  root_write_import : lookup_N (inst_funcs root_inst) 1%N = Some adapter_write;
-  root_read_export : linked_export root_inst "read_byte" 2%N root_read;
-  root_write_export : linked_export root_inst "write_byte" 3%N root_write;
-  root_read_entry : lookup_N (s_funcs (snd q)) root_read =
-    Some (FC_func_native read_type root_inst read_code);
-  root_write_entry : lookup_N (s_funcs (snd q)) root_write =
-    Some (FC_func_native write_type root_inst write_code);
-}.
-
+Context (root_read_export : exported root_module root_inst "read_byte" root_read).
+Context (root_write_export : exported root_module root_inst "write_byte" root_write).
 Context (stdin stdout : host_state -> list Byte.byte).
 
+Definition good :=
+  cat_linked root_module cat_module root_inst cat_inst
+    adapter_read adapter_write root_read root_write.
+
 Definition read_event q r q' : Prop :=
-  root_linked q /\
-  reduce_trans (at_code q (Build_frame [] root_inst) (invocation adapter_read []))
-               (at_code q' (Build_frame [] root_inst) [admin_word (read_word r)]) /\
-  stdout (fst q') = stdout (fst q) /\
-  match r with
-  | ReadByte b => stdin (fst q) = b :: stdin (fst q')
-  | EndOfInput => stdin (fst q) = [] /\ stdin (fst q') = []
-  | ReadError => stdin (fst q') = stdin (fst q)
-  end.
+  good q /\ read_call stdin stdout adapter_read q r q'.
 
 Definition write_event q b failed q' : Prop :=
-  root_linked q /\
-  reduce_trans (at_code q (slot root_inst (byte_word b)) (invocation adapter_write [word (byte_word b)]))
-               (at_code q' (slot root_inst (byte_word b)) [admin_word (write_word failed)]) /\
-  stdin (fst q') = stdin (fst q) /\
-  stdout (fst q') = stdout (fst q) ++ (if failed then [] else [b]).
+  good q /\ write_call stdin stdout adapter_write q b (negb failed) q'.
 
 Lemma call_root_read q r q' f :
   read_event q r q' ->
   reduce_trans (at_code q f (invocation root_read []))
                (at_code q' f [admin_word (read_word r)]).
 Proof.
-  intros [Hlink [Hcall _]].
-  destruct (@artifact_forwards_io hfc memory runtime) as [m [_ [-> [Hread _]]]].
-  apply (Hread f root_inst adapter_read root_read
-    (root_read_import q Hlink) (root_read_export q Hlink) q tt q' (read_word r)).
-  split; [apply Hlink | exact Hcall].
+  intros [[Hroot _] [Hcall _]].
+  exact (root_read_forwards (snd q) root_inst adapter_read adapter_write root_read
+    Hroot root_read_export (fst q) (fst q') (snd q') (read_word r) Hcall f).
 Qed.
 
 Lemma call_root_write q b failed q' f :
@@ -304,12 +299,10 @@ Lemma call_root_write q b failed q' f :
   reduce_trans (at_code q f (invocation root_write [word (byte_word b)]))
                (at_code q' f [admin_word (status_word failed)]).
 Proof.
-  intros [Hlink [Hcall _]].
-  destruct (@artifact_forwards_io hfc memory runtime) as [m [_ [-> [_ Hwrite]]]].
-  rewrite write_word_status in Hcall.
-  apply (Hwrite f root_inst adapter_write root_write
-    (root_write_import q Hlink) (root_write_export q Hlink) q (byte_word b) q' (status_word failed)).
-  split; [apply Hlink | exact Hcall].
+  intros [[Hroot _] [Hcall _]].
+  rewrite <- write_word_status.
+  exact (root_write_forwards (snd q) root_inst adapter_read adapter_write root_write
+    Hroot root_write_export (fst q) (fst q') (snd q') (byte_word b) (write_word failed) Hcall f).
 Qed.
 
 Lemma read_iteration q q' old r :
@@ -322,7 +315,7 @@ Proof.
   intro Hread. eapply rt_trans; [apply unroll |].
   apply lift_loop.
   eapply rt_trans.
-  - apply (prefix_call q q' (slot cat_inst old) 0%N root_read [] []).
+  - apply (call_one q q' (slot cat_inst old) 0%N root_read [] []).
     + exact cat_read_link.
     + apply call_root_read; exact Hread.
   - eapply step_then; [apply set_step | apply classify_read].
@@ -341,7 +334,7 @@ Proof.
   - apply branch_false_drop.
   - eapply step_then.
     + apply (get_step mid cat_inst (byte_word b) [word I32.one]).
-    + apply (prefix_call mid next (slot cat_inst (byte_word b)) 1%N root_write
+    + apply (call_one mid next (slot cat_inst (byte_word b)) 1%N root_write
         [word I32.one] [word (byte_word b)]).
       * exact cat_write_link.
       * apply call_root_write; exact Hwrite.
@@ -356,6 +349,7 @@ Proof.
   discriminate.
 Qed.
 
+(* A host trace with the copied bytes and failure flag it determines. *)
 Inductive transfer : machine -> list RootContract.read_event -> list bool ->
     list Byte.byte -> bool -> machine -> Prop :=
 | TransferEnd q q' reads writes :
@@ -369,6 +363,23 @@ Inductive transfer : machine -> list RootContract.read_event -> list bool ->
     read_event q (ReadByte b) mid -> write_event mid b false next ->
     transfer next reads writes rest failed q' ->
     transfer q (ReadByte b :: reads) (true :: writes) (b :: rest) failed q'.
+
+Lemma serves_transfer q reads writes q' :
+  serves stdin stdout adapter_read adapter_write good q reads writes q' ->
+  exists copied failed, transfer q reads writes copied failed q'.
+Proof.
+  intro Hserves; induction Hserves as
+    [q q' reads writes Hgood Hread | q q' reads writes Hgood Hread |
+     q mid q' b reads writes Hgood Hread Hmid Hwrite |
+     q mid next q' b reads writes Hgood Hread Hmid Hwrite Hrest IH].
+  - exists [], false. apply TransferEnd. split; assumption.
+  - exists [], true. apply TransferReadError. split; assumption.
+  - exists [], true. apply TransferWriteError with (mid := mid); split; assumption.
+  - destruct IH as [copied [failed Htransfer]].
+    exists (b :: copied), failed.
+    eapply TransferByte with (mid := mid) (next := next); [split | split | exact Htransfer];
+      assumption.
+Qed.
 
 Definition copy_outcome (failed : bool) copied :=
   if failed then CatContract.Failed copied else CatContract.Copied copied.
@@ -419,9 +430,10 @@ Proof.
     rewrite List.app_nil_r. split; [exact Hout |].
     split; [now exists (stdin (fst q)) | discriminate].
   - destruct Hread as [_ [_ [Hout Hin]]], Hwrite as [_ [_ [Hmid Hout']]].
-    rewrite List.app_nil_r in Hout' |- *. split; [congruence |].
+    cbn in Hout'. rewrite List.app_nil_r in Hout' |- *. split; [congruence |].
     split; [now exists (stdin (fst q)) | discriminate].
   - destruct Hread as [_ [_ [Hout Hin]]], Hwrite as [_ [_ [Hin' Hout']]].
+    cbn in Hout'.
     destruct IH as [Hcopied [[rest Hrest'] Hsuccess]].
     split.
     + rewrite Hcopied, Hout', Hout, <- List.app_assoc. reflexivity.
@@ -439,46 +451,39 @@ Lemma call_copy q caller entry reads writes copied failed q' :
 Proof.
   intros Hentry Htransfer.
   destruct (transfer_exec _ _ _ _ _ _ Htransfer I32.zero) as [last Hloop].
-  assert (Hbody : reduce_trans (at_code q (slot cat_inst I32.zero)
-      (to_e_list (modfunc_body copy_code)))
-      (at_code q' (slot cat_inst last) [admin_word (status_word failed)])).
-  {
-    eapply step_then; [| exact Hloop].
-    eapply r_block with (vs := []) (t1s := []) (t2s := [word_type]); reflexivity.
-  }
-  eapply step_then with (es' := [AI_frame 1 (slot cat_inst I32.zero)
-      [AI_label 1 [] (to_e_list (modfunc_body copy_code))]]).
-  - eapply r_invoke_native with (cl := FC_func_native read_type cat_inst copy_code)
-      (x := 0%N) (ts := [word_type]) (es := modfunc_body copy_code)
-      (ts1 := []) (ts2 := [word_type]) (vs := [])
-      (n := 0%nat) (m := 1%nat) (k := 1%nat) (defaults := [word I32.zero]);
-      try reflexivity; exact Hentry.
-  - eapply rt_trans; [exact (lift_into_wrapper caller _ _ Hbody) |].
-    eapply step_then with (es' := [AI_frame 1 (slot cat_inst last)
-      [admin_word (status_word failed)]]).
-    + apply r_frame, r_simple, rs_label_const. reflexivity.
-    + apply one_step, r_simple, rs_local_const; reflexivity.
+  apply (invoke_native (fst q) (snd q) (fst q') (snd q') caller cat_inst entry 0%N
+    [] [word_type] [word_type] [word I32.zero] copy_body [] [word (status_word failed)]
+    (slot cat_inst last)); try reflexivity; [exact Hentry |].
+  eapply step_then; [| exact Hloop].
+  eapply r_block with (vs := []) (t1s := []) (t2s := [word_type]); reflexivity.
 Qed.
 
-Theorem artifact_copy_trace :
-  run_parse_module artifact_bytes = Some root_module /\
-  run_parse_module cat_bytes = Some cat_module /\
-  forall q caller entry reads writes copied failed q',
-    linked_export cat_inst "copy" 3%N entry ->
-    lookup_N (s_funcs (snd q)) entry =
-      Some (FC_func_native read_type cat_inst (List.nth 0 (mod_funcs cat_module) copy_code)) ->
-    transfer q reads writes copied failed q' ->
-    CatContract.copy_spec reads writes = Some (copy_outcome failed copied) /\
-    reduce_trans (at_code q caller (invocation entry []))
-                 (at_code q' caller [admin_word (status_word failed)]) /\
-    stdout (fst q') = stdout (fst q) ++ copied /\
-    (exists rest, stdin (fst q) = copied ++ rest) /\
-    (failed = false -> stdin (fst q) = copied /\ stdin (fst q') = []).
+Lemma copy_trace q entry reads writes q' :
+  lookup_N (s_funcs (snd q)) entry = Some (FC_func_native read_type cat_inst copy_code) ->
+  serves stdin stdout adapter_read adapter_write good q reads writes q' ->
+  exists outcome,
+    copy_spec reads writes = Some outcome /\
+    (forall caller,
+       reduce_trans (fst q, snd q, caller, invocation entry [])
+                    (fst q', snd q', caller, [v_to_e (CatContract.i32 (status outcome))])) /\
+    stdout (fst q') = stdout (fst q) ++ written outcome /\
+    (exists rest, stdin (fst q) = written outcome ++ rest) /\
+    match outcome with
+    | Copied copied => stdin (fst q) = copied /\ stdin (fst q') = []
+    | Failed _ => True
+    end.
 Proof.
-  split; [apply root_decodes |]. split; [apply cat_decodes |].
-  intros q caller entry reads writes copied failed q' _ Hentry Htransfer.
-  split; [eapply transfer_matches_contract; eassumption |].
-  split; [eapply call_copy; eassumption | eapply transfer_streams; eassumption].
+  intros Hentry Hserves.
+  destruct (serves_transfer _ _ _ _ Hserves) as [copied [failed Htransfer]].
+  exists (copy_outcome failed copied).
+  split; [eapply transfer_matches_contract; exact Htransfer |].
+  destruct (transfer_streams _ _ _ _ _ _ Htransfer) as [Hout [Hprefix Hsuccess]].
+  split.
+  - intro caller. pose proof (call_copy q caller entry _ _ _ _ _ Hentry Htransfer) as Hrun.
+    destruct failed; exact Hrun.
+  - destruct failed; cbn [copy_outcome written].
+    + split; [exact Hout | split; [exact Hprefix | exact I]].
+    + split; [exact Hout | split; [exact Hprefix | exact (Hsuccess eq_refl)]].
 Qed.
 
 Section Progress.
@@ -506,67 +511,79 @@ Proof.
     exists (ReadByte b :: reads), (true :: writes), q'. eapply TransferByte; eassumption.
 Qed.
 
-Theorem artifact_copies_finite_stdin q caller entry :
-  linked_export cat_inst "copy" 3%N entry ->
-  lookup_N (s_funcs (snd q)) entry =
-    Some (FC_func_native read_type cat_inst (List.nth 0 (mod_funcs cat_module) copy_code)) ->
+Lemma copy_finite q entry :
+  lookup_N (s_funcs (snd q)) entry = Some (FC_func_native read_type cat_inst copy_code) ->
   ready q ->
   exists q',
-    run_parse_module artifact_bytes = Some root_module /\
-    run_parse_module cat_bytes = Some cat_module /\
-    reduce_trans (at_code q caller (invocation entry []))
-                 (at_code q' caller [admin_word I32.zero]) /\
+    (forall caller,
+       reduce_trans (fst q, snd q, caller, invocation entry [])
+                    (fst q', snd q', caller, [v_to_e (CatContract.i32 0)])) /\
     stdout (fst q') = stdout (fst q) ++ stdin (fst q) /\ stdin (fst q') = [].
 Proof.
-  intros Hexport Hentry Hready.
+  intros Hentry Hready.
   destruct (finite_transfer _ q Hready eq_refl) as [reads [writes [q' Htransfer]]].
-  destruct artifact_copy_trace as [Hroot [Hcat Hcopy]].
-  destruct (Hcopy q caller entry reads writes (stdin (fst q)) false q' Hexport Hentry Htransfer)
-    as [_ [Hrun [Hout [_ Hsuccess]]]].
-  destruct (Hsuccess eq_refl) as [_ Hempty].
-  exists q'. repeat split; assumption.
+  destruct (transfer_streams _ _ _ _ _ _ Htransfer) as [Hout [_ Hsuccess]].
+  exists q'. split; [| split; [exact Hout | exact (proj2 (Hsuccess eq_refl))]].
+  intro caller. exact (call_copy q caller entry _ _ _ _ _ Hentry Htransfer).
 Qed.
 
 End Progress.
+End Linked.
 
-Section ScriptedAdapter.
-Context (prepare : list RootContract.read_event -> list bool -> machine).
-Context (caller : frame) (entry : funcaddr).
-Hypothesis copy_export : linked_export cat_inst "copy" 3%N entry.
-Hypothesis copy_entry : forall reads writes,
-  lookup_N (s_funcs (snd (prepare reads writes))) entry =
-    Some (FC_func_native read_type cat_inst (List.nth 0 (mod_funcs cat_module) copy_code)).
+Lemma serves_good stdin stdout adapter_read adapter_write good q reads writes q' :
+  serves stdin stdout adapter_read adapter_write good q reads writes q' -> good q.
+Proof. intro Hserves; destruct Hserves; assumption. Qed.
 
-(* A scripted adapter must complete its individual calls for every complete
-   script. A transfer records those calls without presupposing a cat run. *)
-Hypothesis adapter_covers : forall reads writes outcome,
-  CatContract.copy_spec reads writes = Some outcome ->
-  exists q' copied failed, transfer (prepare reads writes) reads writes copied failed q'.
-
-Definition replayed_copy reads writes outcome :=
-  exists q' copied failed,
-    transfer (prepare reads writes) reads writes copied failed q' /\
-    reduce_trans (at_code (prepare reads writes) caller (invocation entry []))
-                 (at_code q' caller [admin_word (status_word failed)]) /\
-    outcome = copy_outcome failed copied.
-
-Theorem artifact_implements_copy : CatContract.implements_copy replayed_copy.
+(* Everything the statement needs about the linked cat instance, from one
+   linked state and the copy export. *)
+Lemma cat_links (s : store_record) cat_inst root_read root_write entry :
+  linked s cat_module cat_inst (cat_imports root_read root_write) ->
+  exported cat_module cat_inst "copy" entry ->
+  lookup_N (inst_funcs cat_inst) 0%N = Some root_read /\
+  lookup_N (inst_funcs cat_inst) 1%N = Some root_write /\
+  lookup_N (s_funcs s) entry = Some (FC_func_native read_type cat_inst copy_code).
 Proof.
-  intros reads writes outcome _; split.
-  - intros [q' [copied [failed [Htransfer [_ ->]]]]].
-    eapply transfer_matches_contract; exact Htransfer.
-  - intro Hspec.
-    destruct (adapter_covers reads writes outcome Hspec) as [q' [copied [failed Htransfer]]].
-    destruct artifact_copy_trace as [_ [_ Hcopy]].
-    destruct (Hcopy (prepare reads writes) caller entry reads writes copied failed q'
-      copy_export (copy_entry reads writes) Htransfer) as [Houtcome [Hrun _]].
-    exists q', copied, failed. repeat split; try assumption. congruence.
+  intros Hlinked Hexport.
+  destruct (cat_linked_shape s cat_inst root_read root_write Hlinked)
+    as [fail [copy [start [Hfuncs Hcopy]]]].
+  pose proof (cat_export_copy cat_inst entry Hexport) as Hentry.
+  rewrite Hfuncs in Hentry |- *. injection Hentry as <-.
+  split; [reflexivity | split; [reflexivity | exact Hcopy]].
 Qed.
 
-End ScriptedAdapter.
+Lemma cat_copies_traces : copies_traces root_module cat_module.
+Proof.
+  intros stdin stdout root_inst cat_inst adapter_read adapter_write root_read root_write entry
+    Hread_export Hwrite_export Hcopy_export q reads writes q' Hserves.
+  destruct (serves_good _ _ _ _ _ _ _ _ _ Hserves) as [_ Hcat].
+  destruct (cat_links _ _ _ _ _ Hcat Hcopy_export) as [Hlink_read [Hlink_write Hentry]].
+  eapply copy_trace with (root_inst := root_inst) (adapter_read := adapter_read)
+    (adapter_write := adapter_write); eassumption.
+Qed.
+
+Lemma cat_copies_stdin : copies_stdin root_module cat_module.
+Proof.
+  intros stdin stdout ready root_inst cat_inst adapter_read adapter_write root_read root_write
+    entry Hread_export Hwrite_export Hcopy_export Hgood Hread_ready Hwrite_ready q Hready.
+  destruct (Hgood q Hready) as [_ Hcat].
+  destruct (cat_links _ _ _ _ _ Hcat Hcopy_export) as [Hlink_read [Hlink_write Hentry]].
+  eapply copy_finite with (root_inst := root_inst) (adapter_read := adapter_read)
+    (adapter_write := adapter_write) (ready := ready); try eassumption.
+  - intros q0 Hready0. destruct (Hread_ready q0 Hready0) as [q1 [Hready1 Hcall]].
+    exists q1. split; [exact Hready1 | split; [apply Hgood; exact Hready0 | exact Hcall]].
+  - intros q0 b Hready0. destruct (Hwrite_ready q0 b Hready0) as [q1 [Hready1 Hcall]].
+    exists q1. split; [exact Hready1 | split; [apply Hgood; exact Hready0 | exact Hcall]].
+Qed.
 
 End Execution.
 
-Print Assumptions artifact_copy_trace.
-Print Assumptions artifact_copies_finite_stdin.
-Print Assumptions artifact_implements_copy.
+Theorem artifact_accepted : CatContract.accepted artifact_bytes cat_bytes.
+Proof.
+  exists root_module, cat_module.
+  split; [exact root_decodes |]. split; [exact cat_decodes |].
+  intros hfc memory runtime.
+  split; [apply cat_is_linkable |].
+  split; [apply cat_copies_traces | apply cat_copies_stdin].
+Qed.
+
+Print Assumptions artifact_accepted.
