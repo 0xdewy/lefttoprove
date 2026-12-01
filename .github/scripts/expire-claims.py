@@ -1,6 +1,7 @@
 """Label draft proof claims that have been idle for LEASE_DAYS days.
 
-A claim is a draft pull request with a Contribution: proof line. Activity is
+A claim is a draft pull request with a Contribution: proof or scope line.
+With an Obligation: line it claims that milestone, otherwise the target. Activity is
 the newest of: the pull request's creation, any commit's committer date, and
 any comment not written by a bot. Prints the numbers it labels. With
 --dry-run it only prints them.
@@ -18,9 +19,9 @@ DAYS = int(os.environ.get("LEASE_DAYS", "7"))
 REPO = os.environ.get("GH_REPO", "bloom-directory/lefttoprove")
 MESSAGE = (
     f"This draft has had no commits or comments for {DAYS} days, so its claim "
-    f"on the target has expired (label `{LABEL}`). Anyone may now claim the "
-    "target with `./ltp claim`. Push a commit or leave a comment to renew the "
-    "claim. If you are stepping away, leave a handoff note saying what is "
+    f"has expired (label `{LABEL}`). Anyone may now claim the target, or the "
+    "milestone named in its Obligation: line, with `./ltp claim`. Push a "
+    "commit or leave a comment to renew the claim. If you are stepping away, leave a handoff note saying what is "
     "done and what remains."
 )
 
@@ -41,7 +42,7 @@ def human(comment):
 
 
 def is_idle(pull, cutoff):
-    if not re.search(r"^Contribution:[ \t]*proof[ \t]*\r?$", pull.get("body") or "", re.M):
+    if not re.search(r"^Contribution:[ \t]*(?:proof|scope)[ \t]*\r?$", pull.get("body") or "", re.M):
         return False
     stamps = [when(pull["createdAt"])]
     stamps += [when(commit["committedDate"]) for commit in pull["commits"]]

@@ -6,9 +6,10 @@ import unittest
 
 
 class IdleClaimTests(unittest.TestCase):
-    def test_only_idle_unlabelled_proof_drafts_expire(self):
+    def test_only_idle_unlabelled_proof_and_scope_drafts_expire(self):
         old, recent = "2026-11-01T00:00:00Z", "2026-11-28T00:00:00Z"
         proof, scope = "Target: cat\nContribution: proof\n", "Target: cat\nContribution: scope\n"
+        maintenance = "Target: repository\nContribution: maintenance\n"
         pulls = [
             {"number": 1, "body": proof, "createdAt": old, "labels": []},
             {"number": 2, "body": proof, "createdAt": old, "labels": []},
@@ -16,6 +17,7 @@ class IdleClaimTests(unittest.TestCase):
             {"number": 4, "body": scope, "createdAt": old, "labels": []},
             {"number": 5, "body": proof, "createdAt": old, "labels": [{"name": "claim-expired"}]},
             {"number": 6, "body": proof, "createdAt": old, "labels": []},
+            {"number": 7, "body": maintenance, "createdAt": old, "labels": []},
         ]
         details = {
             "1": {"commits": [{"committedDate": old}], "comments": []},
@@ -38,7 +40,7 @@ class IdleClaimTests(unittest.TestCase):
         module = runpy.run_path(str(Path(__file__).with_name("expire-claims.py")))
         module["expire_claims"].__globals__["gh"] = fake_gh
         now = datetime(2026, 11, 30, tzinfo=timezone.utc)
-        self.assertEqual(list(module["expire_claims"](now, dry=True)), [1, 3])
+        self.assertEqual(list(module["expire_claims"](now, dry=True)), [1, 3, 4])
 
 
     def test_activity_after_label_removes_expiry_without_posting(self):

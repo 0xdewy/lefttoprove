@@ -1,5 +1,7 @@
 Target: <catalogue-id>
 Contribution: <proof, scope, or maintenance>
+<!-- To claim one milestone of the target rather than all of it, add a
+line such as `Obligation: root.preopens` under the two lines above. -->
 
 <!-- For maintainers making checker or contract maintenance changes
 from a branch in this repository, set the target to repository and the

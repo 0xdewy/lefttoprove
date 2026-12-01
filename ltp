@@ -19,11 +19,12 @@ usage() {
     cat <<'EOF'
 Usage: ./ltp <command> [options]
 
-  next [--all]                 List open targets nobody has claimed and
-                               print the best next one.
-  claim <target> [--scope] [--dry-run]
+  next [--all]                 List open targets and milestones nobody has
+                               claimed and print the best next one.
+  claim <target>[.<milestone>] [--scope] [--dry-run]
                                Open a draft pull request that claims the
-                               target (Contribution: proof, or scope).
+                               target, or one milestone of it such as
+                               root.preopens (Contribution: proof, or scope).
   check [target] [--native]    Replay targets/<target>/verify.sh exactly as
                                CI does, from the working tree. --native uses
                                $WASMCERT and the local opam switch instead
@@ -61,7 +62,14 @@ image_tag() {
 fetch() { curl --fail --silent --show-error --location --retry 2 "$1"; }
 
 # Prints one line per target with status, starter flag, seeds, open PRs,
-# the recommended obligation (if any), and a checked-milestone flag.
+# the unproved obligations whose prerequisites are proved, recommended
+# first, comma-separated (or -), a checked-milestone flag, and the
+# target's obligations as id:status:contract (contract is 1 when the
+# obligation has a Rocq statement).
+#
+# Each open PR is #number[:expired][:draft][+obligation]@login. A PR with an
+# Obligation: line naming one of the target's obligations claims only that
+# milestone; any other PR claims the whole target.
 board() (
     need curl
     need python3
@@ -82,30 +90,62 @@ board() (
 import json, re, sys
 catalogue = json.load(open(sys.argv[1]))
 pulls = json.load(open(sys.argv[2])).get("pulls", [])
+ids = {t["name"]: {o["id"] for o in t.get("obligations", [])} for t in catalogue}
 claims = {}
 for pull in pulls:
     if pull.get("state") != "open":
         continue
-    match = re.search(r"^Target:[ \t]*([a-z0-9-]+)[ \t]*$", pull.get("body") or "", re.M)
+    body = pull.get("body") or ""
+    match = re.search(r"^Target:[ \t]*([a-z0-9-]+)[ \t]*\r?$", body, re.M)
     if not match:
         continue
+    target = match.group(1)
+    obligation = re.findall(r"^Obligation:[ \t]*([a-z0-9.-]+)[ \t]*\r?$", body, re.M)
     labels = {l["name"] if isinstance(l, dict) else l for l in pull.get("labels", [])}
     tag = f"#{pull['number']}"
     if "claim-expired" in labels:
         tag += ":expired"
     if pull.get("draft"):
         tag += ":draft"
+    if len(obligation) == 1 and obligation[0] in ids.get(target, ()):
+        tag += "+" + obligation[0]
     tag += "@" + (pull.get("user") or {}).get("login", "?")
-    claims.setdefault(match.group(1), []).append(tag)
+    claims.setdefault(target, []).append(tag)
 for target in catalogue:
     name = target["name"]
     obligations = target.get("obligations", [])
-    next_step = next((item["id"] for item in obligations if item.get("recommended")), "-")
+    proved = {o["id"] for t in catalogue for o in t.get("obligations", []) if o.get("status") == "proved"}
+    ready = [item for item in obligations if item.get("status") != "proved"
+             and all(req in proved for req in item.get("requires", []))]
+    ready.sort(key=lambda item: not item.get("recommended"))
+    next_step = ",".join(item["id"] for item in ready) or "-"
     milestone = any(item.get("status") == "proved" for item in obligations)
+    listed = ",".join(f"{item['id']}:{item.get('status', '?')}:{int(bool(item.get('statement')))}"
+                      for item in obligations) or "-"
     print(name, target.get("status", "?"), "1" if target.get("starter") else "0",
-          target.get("seeds") or 0, ",".join(claims.get(name, [])) or "-", next_step, int(milestone))
+          target.get("seeds") or 0, ",".join(claims.get(name, [])) or "-", next_step, int(milestone),
+          listed)
 EOF
 )
+
+# claim_obligation <tag>: the milestone a claim tag names, or empty when it
+# claims the whole target.
+claim_obligation() {
+    case $1 in
+        *+*) o=${1#*+}; printf '%s\n' "${o%@*}" ;;
+        *) printf '\n' ;;
+    esac
+}
+
+# conflicts <tag> <obligation>: whether an active claim tag blocks a claim on
+# <obligation> (empty for the whole target). A whole-target claim blocks
+# everything, and so does a claim on any milestone block a whole-target
+# claim. Milestone claims only block the same milestone.
+conflicts() {
+    case $1 in *:expired*) return 1 ;; esac
+    held=$(claim_obligation "$1")
+    [ -z "$held" ] || [ -z "$2" ] || [ "$held" = "$2" ]
+}
 
 cmd_next() {
     all=0
@@ -116,15 +156,27 @@ cmd_next() {
         esac
     done
     rows=$(board)
-    # A target is free if every open PR on it has an expired claim.
-    free=$(printf '%s\n' "$rows" | while read -r name status starter seeds claim obligation milestone; do
+    # Offer the first ready milestone no active claim blocks, recommended
+    # first. A target without ready milestones is free when no active claim
+    # is open on it at all.
+    free=$(printf '%s\n' "$rows" | while read -r name status starter seeds claim candidates milestone listed; do
         case $status in (open|needs-spec) ;; (*) continue ;; esac
-        busy=0
-        if [ "$claim" != - ]; then
-            for c in $(printf '%s' "$claim" | tr ',' ' '); do
-                case $c in (*:expired*) ;; (*) busy=1 ;; esac
-            done
-        fi
+        busy=1
+        obligation=-
+        for wanted in $(printf '%s' "$candidates" | tr ',' ' '); do
+            [ "$wanted" = - ] && wanted=
+            blocked=0
+            if [ "$claim" != - ]; then
+                for c in $(printf '%s' "$claim" | tr ',' ' '); do
+                    if conflicts "$c" "$wanted"; then blocked=1; fi
+                done
+            fi
+            if [ "$blocked" = 0 ]; then
+                busy=0
+                obligation=${wanted:--}
+                break
+            fi
+        done
         [ "$busy" = 1 ] && continue
         rank=3
         kind=scope
@@ -132,6 +184,7 @@ cmd_next() {
             rank=2
             if [ "$obligation" != - ]; then
                 rank=0
+                case ",$listed," in (*",$obligation:"*":1,"*) kind=proof ;; esac
             elif [ "$milestone" = 0 ] && [ -f "$root/targets/$name/Contract.v" ]; then
                 rank=1
                 kind=proof
@@ -146,17 +199,20 @@ cmd_next() {
         n=
         [ "$kind" = proof ] && n="Contract.v in repo"
         [ "$milestone" = 1 ] && n="next scope needed after checked milestone"
-        [ "$obligation" != - ] && n="scope $obligation"
+        [ "$obligation" != - ] && n="$kind $obligation"
         [ "$status" = needs-spec ] && n="needs a scope PR first"
-        [ "$claim" != - ] && n="${n:+$n; }expired claim $claim"
+        [ "$claim" != - ] && n="${n:+$n; }other claims $claim"
         printf '%-10s %-11s %6s  %s\n' "$name" "$status" "$seeds" "$n"
     done
     best=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f4)
+    best_obligation=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f7)
     best_kind=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f9)
     kind=
     [ "$best_kind" = scope ] && kind=" --scope"
-    printf '\nNext: %s  (brief: %s/briefs/%s.txt)\n' "$best" "$SITE" "$best"
-    printf 'Claim it with: ./ltp claim %s%s\n' "$best" "$kind"
+    task=$best
+    [ "$best_obligation" != - ] && task=$best_obligation
+    printf '\nNext: %s  (brief: %s/briefs/%s.txt)\n' "$task" "$SITE" "$best"
+    printf 'Claim it with: ./ltp claim %s%s\n' "$task" "$kind"
 }
 
 cmd_claim() {
@@ -170,8 +226,15 @@ cmd_claim() {
             *) [ -z "$target" ] || die "claim: one target at a time"; target=$arg ;;
         esac
     done
-    [ -n "$target" ] || die "usage: ./ltp claim <target> [--scope] [--dry-run]"
+    [ -n "$target" ] || die "usage: ./ltp claim <target>[.<milestone>] [--scope] [--dry-run]"
+    obligation=
+    case $target in
+        *.*) obligation=$target target=${target%%.*} ;;
+    esac
     printf '%s' "$target" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || die "bad target id: $target"
+    if [ -n "$obligation" ]; then
+        printf '%s' "$obligation" | grep -Eq '^[a-z0-9-]+(\.[a-z0-9-]+)+$' || die "bad milestone id: $obligation"
+    fi
     need git
     need gh "https://cli.github.com/"
     me=$(gh api user --jq .login) || die "run gh auth login first"
@@ -179,30 +242,49 @@ cmd_claim() {
     line=$(board | awk -v t="$target" '$1 == t') || true
     [ -n "$line" ] || die "$target is not in $SITE/catalogue.json"
     set -- $line
-    status=$2 claim=$5
+    status=$2 claim=$5 listed=$8
     case $status in open|needs-spec) ;; *) die "$target is $status, not open" ;; esac
-    if [ "$kind" = proof ] && { [ "$status" = needs-spec ] || [ ! -f "$root/targets/$target/Contract.v" ]; }; then
+    task=$target
+    if [ -n "$obligation" ]; then
+        task=$obligation
+        entry=$(printf '%s' "$listed" | tr ',' '\n' | awk -F: -v id="$obligation" '$1 == id') || true
+        [ -n "$entry" ] || die "$obligation is not a milestone of $target; see $SITE/bundles/$target.json"
+        ostatus=$(printf '%s' "$entry" | cut -d: -f2)
+        ocontract=$(printf '%s' "$entry" | cut -d: -f3)
+        [ "$ostatus" != proved ] || die "$obligation is already proved"
+        if [ "$kind" = proof ] && [ "$ocontract" != 1 ]; then
+            die "$obligation has no contract yet: ./ltp claim $obligation --scope"
+        fi
+    elif [ "$kind" = proof ] && { [ "$status" = needs-spec ] || [ ! -f "$root/targets/$target/Contract.v" ]; }; then
         die "$target needs a scope first: ./ltp claim $target --scope"
     fi
     handoff=
     if [ "$claim" != - ]; then
         for c in $(printf '%s' "$claim" | tr ',' ' '); do
-            num=${c%%[:@]*} who=${c##*@}
-            if [ "$who" = "$me" ]; then
-                die "you already hold $num on $target (one claim per contributor per target)"
+            num=${c%%[:@+]*} who=${c##*@}
+            held=$(claim_obligation "$c")
+            if [ "$who" = "$me" ] && [ "$held" = "$obligation" ]; then
+                die "you already hold $num on $task (one claim per contributor per task)"
             fi
             case $c in
-                *:expired*) handoff="${handoff:+$handoff, }$num" ;;
-                *) die "$target is claimed by $who in $num. Pick another (./ltp next) or ask on that PR." ;;
+                *:expired*)
+                    if [ "$held" = "$obligation" ]; then handoff="${handoff:+$handoff, }$num"; fi
+                    continue ;;
             esac
+            conflicts "$c" "$obligation" || continue
+            if [ "$who" = "$me" ]; then
+                die "you hold $num on ${held:-all of $target}, which overlaps $task"
+            fi
+            die "${held:-$target} is claimed by $who in $num. Pick another (./ltp next) or ask on that PR."
         done
     fi
 
     branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
     # Reuse the current branch only when it is already about this target.
+    slug=$(printf '%s' "$task" | tr '.' '-')
     case $branch in
-        *"$target"*) newbranch=0 ;;
-        *) branch="$target-$kind" newbranch=1 ;;
+        *"$slug"*) newbranch=0 ;;
+        *) branch="$slug-$kind" newbranch=1 ;;
     esac
     origin=$(git -C "$root" remote get-url origin)
     owner=$(printf '%s\n' "$origin" | sed -E 's#^(git@github\.com:|https://github\.com/|ssh://git@github\.com/)##; s#/.*##')
@@ -210,7 +292,8 @@ cmd_claim() {
     agent=${LTP_AGENT:-none} model=${LTP_MODEL:-none}
     body=$(cat <<EOF
 Target: $target
-Contribution: $kind
+Contribution: $kind${obligation:+
+Obligation: $obligation}
 
 ## Scope
 
@@ -230,7 +313,7 @@ Model: $model
 By opening this pull request, I agree to publish this contribution under Apache-2.0.
 EOF
 )
-    title="Claim $target ($kind)"
+    title="Claim $task ($kind)"
     if [ "$dry" = 1 ]; then
         printf 'Would create branch %s from %s/main: %s\n' "$branch" "$upstream" "$([ "$newbranch" = 1 ] && echo yes || echo "no, using the current branch")"
         printf 'Would push %s to origin (%s) and open a draft PR on %s, head %s:%s\n' "$branch" "$owner" "$UPSTREAM" "$owner" "$branch"
@@ -242,12 +325,12 @@ EOF
         git -C "$root" switch --quiet --no-track -c "$branch" "$upstream/main"
     fi
     if [ "$(git -C "$root" rev-list --count "$upstream/main"..HEAD 2>/dev/null || echo 0)" = 0 ]; then
-        git -C "$root" commit --quiet --allow-empty -m "Claim $target ($kind)"
+        git -C "$root" commit --quiet --allow-empty -m "Claim $task ($kind)"
     fi
     git -C "$root" push --quiet -u origin "HEAD:$branch"
     printf '%s\n' "$body" | gh pr create --repo "$UPSTREAM" --draft --base main \
         --head "$owner:$branch" --title "$title" --body-file -
-    note "claimed $target. Push or comment at least weekly to keep the claim; see CONTRIBUTING.md."
+    note "claimed $task. Push or comment at least weekly to keep the claim; see CONTRIBUTING.md."
 }
 
 # The remote that points at $UPSTREAM, for example `upstream` in a clone made
