@@ -46,17 +46,17 @@ class MaintenanceTests(unittest.TestCase):
         self.pull = {
             "head": {"repo": {"id": 1}},
             "base": {"repo": {"id": 1}},
-            "author_association": "MEMBER",
         }
         self.changes = ["targets/wc/Contract.v", "targets/uniq/Uniq.v"]
 
-    def test_accepts_same_repository_member_with_full_recheck(self):
+    def test_accepts_same_repository_branch_with_full_recheck(self):
         validate_maintenance(self.pull, "repository", self.changes)
 
-    def test_rejects_forks_and_non_members(self):
-        for changes in ({"head": {"repo": {"id": 2}}}, {"author_association": "CONTRIBUTOR"}):
-            with self.subTest(changes=changes), self.assertRaisesRegex(SystemExit, "organization member"):
-                validate_maintenance(dict(self.pull, **changes), "repository", self.changes)
+    def test_rejects_forks_and_detached_repository_references(self):
+        for repository in ({"id": 2}, None):
+            with self.subTest(repository=repository), self.assertRaisesRegex(SystemExit, "base repository"):
+                pull = dict(self.pull, head={"repo": repository})
+                validate_maintenance(pull, "repository", self.changes)
 
     def test_requires_reserved_target_and_full_recheck_path(self):
         with self.assertRaisesRegex(SystemExit, "Target: repository"):

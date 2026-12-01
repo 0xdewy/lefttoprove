@@ -38,12 +38,12 @@ def validate_scope(folder, changes):
 
 
 def validate_maintenance(pull, target, changes):
-    if (
-        target != "repository"
-        or pull["head"]["repo"]["id"] != pull["base"]["repo"]["id"]
-        or pull["author_association"] not in {"OWNER", "MEMBER"}
-    ):
-        sys.exit("Maintenance requires Target: repository and an organization member's branch in this repository.")
+    if target != "repository":
+        sys.exit("Maintenance requires Target: repository.")
+    # Pushing a branch in the base repository requires repository write access.
+    head_repository = pull["head"]["repo"]
+    if not head_repository or head_repository["id"] != pull["base"]["repo"]["id"]:
+        sys.exit("Maintenance requires a branch in the base repository.")
     # These paths also trigger .github/workflows/recheck.yml.
     if not any(
         path.startswith(".github/")
