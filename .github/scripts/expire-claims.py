@@ -40,30 +40,57 @@ def human(comment):
     return not (login.endswith("[bot]") or login == "github-actions")
 
 
-def idle_claims(now):
+def is_idle(pull, cutoff):
+    if not re.search(r"^Contribution:[ \t]*proof[ \t]*\r?$", pull.get("body") or "", re.M):
+        return False
+    stamps = [when(pull["createdAt"])]
+    stamps += [when(commit["committedDate"]) for commit in pull["commits"]]
+    stamps += [when(comment["createdAt"]) for comment in pull["comments"] if human(comment)]
+    return max(stamps) < cutoff
+
+
+def has_expiry_label(pull):
+    return any(label["name"] == LABEL for label in pull["labels"])
+
+
+def claim(number):
+    fields = "state,isDraft,body,createdAt,labels,commits,comments"
+    return json.loads(gh("pr", "view", str(number), "--json", fields))
+
+
+def is_idle_draft(pull, cutoff):
+    return pull["state"] == "OPEN" and pull["isDraft"] and is_idle(pull, cutoff)
+
+
+def expire_claims(now, dry):
     cutoff = now - timedelta(days=DAYS)
     pulls = json.loads(gh("pr", "list", "--state", "open", "--draft", "--limit", "500",
-                          "--json", "number,body,createdAt,labels"))
+                          "--json", "number,createdAt,labels"))
     for pull in pulls:
-        if not re.search(r"^Contribution:[ \t]*proof[ \t]*\r?$", pull.get("body") or "", re.M):
+        if when(pull["createdAt"]) >= cutoff or has_expiry_label(pull):
             continue
-        if any(label["name"] == LABEL for label in pull["labels"]):
+        number = str(pull["number"])
+        current = claim(number)
+        if not is_idle_draft(current, cutoff) or has_expiry_label(current):
             continue
-        detail = json.loads(gh("pr", "view", str(pull["number"]), "--json", "commits,comments"))
-        stamps = [when(pull["createdAt"])]
-        stamps += [when(c["committedDate"]) for c in detail["commits"]]
-        stamps += [when(c["createdAt"]) for c in detail["comments"] if human(c)]
-        if max(stamps) < cutoff:
-            yield pull["number"]
+        if not dry:
+            gh("pr", "edit", number, "--add-label", LABEL)
+            # Re-read after adding the label. A comment or push can land
+            # between the previous check and the label write.
+            current = claim(number)
+            if not is_idle_draft(current, cutoff):
+                if has_expiry_label(current):
+                    gh("pr", "edit", number, "--remove-label", LABEL)
+                continue
+            if not has_expiry_label(current):
+                continue
+            gh("pr", "comment", number, "--body", MESSAGE)
+        yield int(number)
 
 
 def main():
-    dry = "--dry-run" in sys.argv[1:]
-    for number in idle_claims(datetime.now(timezone.utc)):
+    for number in expire_claims(datetime.now(timezone.utc), "--dry-run" in sys.argv[1:]):
         print(number)
-        if not dry:
-            gh("pr", "comment", str(number), "--body", MESSAGE)
-            gh("pr", "edit", str(number), "--add-label", LABEL)
 
 
 if __name__ == "__main__":

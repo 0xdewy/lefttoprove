@@ -155,7 +155,8 @@ Context {hfc : host_function_class} {memory : BlockUpdateMemory}
 
 (* `linked s m inst resolve`: inst is an instance of m in store s. Its
    function space is the imports followed by m's own functions, each stored
-   with its decoded body. Every import is a function, and `resolve` fixes the
+   with its decoded body. Every import resolves to a stored function with its declared type, and
+   `resolve` fixes the
    address of the imports the milestone depends on. Its memories are m's own
    memories, each at least its declared minimum size, with arbitrary
    contents. Tables and globals are left unconstrained, so a proof cannot
@@ -166,7 +167,11 @@ Definition linked (s : store_record) (m : module) (inst : moduleinst)
   (exists imports own,
     inst_funcs inst = imports ++ own /\
     Forall2 (fun import address =>
-      (exists type_index, imp_desc import = MID_func type_index) /\
+      (exists type_index type function,
+        imp_desc import = MID_func type_index /\
+        lookup_N (mod_types m) type_index = Some type /\
+        lookup_N (s_funcs s) address = Some function /\
+        cl_type function = type) /\
       resolve (imp_module import) (imp_name import) address)
       (mod_imports m) imports /\
     Forall2 (fun func address =>

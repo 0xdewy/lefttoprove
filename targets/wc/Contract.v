@@ -26,7 +26,7 @@ Example counts_unterminated_line : counts [Byte.x61; Byte.x0a; Byte.x62] = (1, 3
 Proof. reflexivity. Qed.
 
 (* The counter range is fixed here rather than chosen by the submission:
-   `count` returns two i32 values, so the proof must cover every input
+   `count` returns two unsigned i32 values, so the proof must cover every input
    shorter than 2^32 bytes. *)
 Definition bound : nat := Nat.pow 2 32.
 
@@ -49,6 +49,25 @@ Definition exported (m : module) (inst : moduleinst) (name : string) (address : 
     In (Build_module_export (byte_name name) (MED_func index)) (mod_exports m) /\
     lookup_N (inst_funcs inst) index = Some address.
 
+(* Look up the declared signature using Wasm function index order. *)
+Definition declared_function_type (m : module) (index : funcidx) : option function_type :=
+  let imports := map (fun import =>
+    match imp_desc import with
+    | MID_func type_index => lookup_N (mod_types m) type_index
+    | _ => None
+    end) (mod_imports m) in
+  let own := map (fun func => lookup_N (mod_types m) (modfunc_type func)) (mod_funcs m) in
+  match lookup_N (imports ++ own) index with
+  | Some type => type
+  | None => None
+  end.
+
+Definition count_exported (m : module) (inst : moduleinst) (address : funcaddr) : Prop :=
+  exists index,
+    In (Build_module_export (byte_name "count") (MED_func index)) (mod_exports m) /\
+    lookup_N (inst_funcs inst) index = Some address /\
+    declared_function_type m index = Some (Tf [] [T_num T_i32; T_num T_i32]).
+
 (* root's only pinned import: root_host.read_byte is the host adapter. *)
 Definition root_imports (adapter_read : funcaddr) (module_name import_name : name) address :=
   module_name = byte_name "root_host" -> import_name = byte_name "read_byte" ->
@@ -67,7 +86,8 @@ Context {hfc : host_function_class} {memory : BlockUpdateMemory}
 
 (* `linked s m inst resolve`: inst is an instance of m in store s. Its
    function space is the imports followed by m's own functions, each stored
-   with its decoded body. Every import is a function, and `resolve` fixes the
+   with its decoded body. Every import resolves to a stored function with its declared type, and
+   `resolve` fixes the
    address of the imports the milestone depends on. All other instance
    fields (tables, memories, globals) are left unconstrained, so a proof
    cannot rely on them. *)
@@ -77,7 +97,11 @@ Definition linked (s : store_record) (m : module) (inst : moduleinst)
   exists imports own,
     inst_funcs inst = imports ++ own /\
     Forall2 (fun import address =>
-      (exists type_index, imp_desc import = MID_func type_index) /\
+      (exists type_index type function,
+        imp_desc import = MID_func type_index /\
+        lookup_N (mod_types m) type_index = Some type /\
+        lookup_N (s_funcs s) address = Some function /\
+        cl_type function = type) /\
       resolve (imp_module import) (imp_name import) address)
       (mod_imports m) imports /\
     Forall2 (fun func address =>
@@ -136,7 +160,7 @@ Definition linkable (root_m wc_m : module) : Prop :=
     linked s root_m root_inst (root_imports adapter_read) /\
     linked s wc_m wc_inst (wc_imports root_read) /\
     exported root_m root_inst "read_byte" root_read /\
-    exported wc_m wc_inst "count" entry.
+    count_exported wc_m wc_inst entry.
 
 End Execution.
 

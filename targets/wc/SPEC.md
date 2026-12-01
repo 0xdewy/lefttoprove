@@ -16,16 +16,16 @@ Theorem artifact_accepted : WcContract.accepted root_bytes wc_bytes.
 
 - **Decoding.** WasmCert decodes both artifacts.
 - **Interface.** `wc.wasm` exports a function `count` with no parameters that returns two `i32` values, the line count and then the byte count. It reads stdin by importing `root.read_byte`.
-- **Linking.** For any instances of root and wc whose function spaces are their imports followed by their own decoded functions, with root's `root_host.read_byte` bound to the host adapter and wc's `root.read_byte` bound to root's export.
+- **Linking.** For any instances of root and wc whose function spaces are their typed imports followed by their own decoded functions, with root's `root_host.read_byte` bound to the host adapter and wc's `root.read_byte` bound to root's export.
 - **Host.** For any host in which each adapter call returns the next stdin byte or `-1` at end of input, and consumes that byte.
 - **Result.** For every stdin shorter than 2^32 bytes, calling `count` returns `counts stdin`, the number of LF bytes and the number of bytes.
 - **Non-vacuity.** Some store links both modules this way, with root exporting `read_byte` and wc exporting `count`. Without this, an artifact with no `count` export, or one that can't be linked, would make the statement hold trivially.
 
 What the statement leaves unconstrained, a proof can't rely on:
 
-- Imports other than `root.read_byte`, such as `root.write_byte` and `root_host.fail` for the command shim, are linked to arbitrary addresses, so `count` mustn't call them.
+- Imports other than `root.read_byte`, such as `root.write_byte` and `root_host.fail` for the command shim, are linked to functions of the declared type at otherwise unconstrained addresses, so `count` mustn't call them.
 - Tables, memories and globals are arbitrary, so `count` must keep its state in locals. Byte-at-a-time counting needs nothing else.
-- The bound is fixed at 2^32, the range of the `i32` results. A submission can't pick a smaller one.
+- The bound is fixed at 2^32, the range of the unsigned `i32` results. A submission can't pick a smaller one.
 
 Reading one byte per call through root makes every split of the input into reads the same, so the chunking obligation holds trivially for this milestone.
 

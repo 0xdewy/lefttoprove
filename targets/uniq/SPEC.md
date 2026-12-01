@@ -16,7 +16,7 @@ Theorem artifact_accepted : UniqContract.accepted root_bytes uniq_bytes.
 
 - **Decoding.** WasmCert decodes both artifacts.
 - **Interface.** `uniq.wasm` exports a function `uniq` with no parameters and no results. It reads stdin by importing `root.read_byte` and writes stdout by importing `root.write_byte`.
-- **Linking.** For any instances of root and uniq whose function spaces are their imports followed by their own decoded functions, with root's `root_host.read_byte` and `root_host.write_byte` bound to the host adapters, and uniq's `root.read_byte` and `root.write_byte` bound to root's exports. Each instance's memories are its module's own memories, each at least its declared minimum size.
+- **Linking.** For any instances of root and uniq whose function spaces are their typed imports followed by their own decoded functions, with root's `root_host.read_byte` and `root_host.write_byte` bound to the host adapters, and uniq's `root.read_byte` and `root.write_byte` bound to root's exports. Each instance's memories are its module's own memories, each at least its declared minimum size.
 - **Host.** For any host in which each read adapter call returns the next stdin byte or `-1` at end of input and consumes that byte, and each write adapter call with a byte returns 0 and appends that byte to stdout. Adapter calls leave uniq's memories alone, and uniq's writes to its own memories don't disturb the host.
 - **Result.** For every stdin whose lines are each shorter than 2^20 bytes, calling `uniq` returns, consumes all of stdin, and appends exactly `uniq_output stdin` to stdout.
 - **Non-vacuity.** Some store links both modules this way, with root exporting `read_byte` and `write_byte` and uniq exporting `uniq`. Without this, an artifact with no `uniq` export, or one that can't be linked, would make the statement hold trivially.
@@ -31,7 +31,7 @@ uniq must remember the previous line, and lines can be far too long for locals. 
 
 A proof can't rely on these:
 
-- Imports other than `root.read_byte` and `root.write_byte`, such as `root_host.fail` for the error exit, are linked to arbitrary addresses, so `uniq` mustn't call them on the success path.
+- Imports other than `root.read_byte` and `root.write_byte`, such as `root_host.fail` for the error exit, are linked to functions of the declared type at otherwise unconstrained addresses, so `uniq` mustn't call them on the success path.
 - Tables and globals are arbitrary, and memory contents are arbitrary, as above.
 - The line bound is fixed at 2^20 bytes, not counting LF. A submission can't pick a smaller one. POSIX only requires `LINE_MAX`, at least 2048. The total input is unbounded.
 - Memory growth can fail in WasmCert's model, so a proof can't rely on `memory.grow`. Declare enough memory up front.

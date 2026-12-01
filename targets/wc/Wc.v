@@ -669,7 +669,7 @@ Definition root_inst0 :=
   Build_moduleinst [read_type; write_type; arg_byte_type]
     [0%N; 1%N; 2%N; 3%N; 4%N; 5%N; 6%N; 7%N] [] [] [] [] [] [].
 Definition wc_inst0 :=
-  Build_moduleinst (mod_types wc_module) [4%N; 0%N; 0%N; 8%N; 9%N; 10%N; 11%N; 12%N]
+  Build_moduleinst (mod_types wc_module) [4%N; 5%N; 13%N; 8%N; 9%N; 10%N; 11%N; 12%N]
     [] [] [] [] [] [].
 Definition store0 : store_record :=
   Build_store_record
@@ -685,7 +685,8 @@ Definition store0 : store_record :=
      FC_func_native (Tf [i32_type] []) wc_inst0 emit_code;
      FC_func_native (Tf [i32_type] []) wc_inst0 pad_code;
      FC_func_native (Tf [i32_type; i32_type] []) wc_inst0 field_code;
-     FC_func_native (Tf [] []) wc_inst0 start_code]
+     FC_func_native (Tf [] []) wc_inst0 start_code;
+     FC_func_native (Tf [] []) wc_inst0 (Build_module_func 2%N [] [])]
     [] [] [] [] [].
 
 End Execution.
@@ -697,16 +698,39 @@ Proof.
   split; [| split; [| split]].
   - split; [reflexivity |].
     exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-    + repeat constructor; try (eexists; reflexivity);
-        unfold root_imports; intros _ Hname; discriminate.
+    + cbn [root_module mod_imports].
+      repeat (apply Forall2_cons; [split | ]).
+      { exists 0%N, read_type, (FC_func_native read_type root_inst0 read_code).
+        repeat split; reflexivity. }
+      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      { exists 1%N, write_type, (FC_func_native write_type root_inst0 write_code).
+        repeat split; reflexivity. }
+      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      { exists 0%N, read_type, (FC_func_native read_type root_inst0 count_args_code).
+        repeat split; reflexivity. }
+      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      { exists 2%N, arg_byte_type, (FC_func_native arg_byte_type root_inst0 arg_byte_code).
+        repeat split; reflexivity. }
+      { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      apply Forall2_nil.
     + repeat constructor; eexists; split; reflexivity.
   - split; [reflexivity |].
-    exists [4%N; 0%N; 0%N], [8%N; 9%N; 10%N; 11%N; 12%N]. split; [reflexivity |]. split.
-    + repeat constructor; try (eexists; reflexivity);
-        unfold wc_imports; intros Hmodule Hname; discriminate.
+    exists [4%N; 5%N; 13%N], [8%N; 9%N; 10%N; 11%N; 12%N]. split; [reflexivity |]. split.
+    + cbn [wc_module mod_imports].
+      repeat (apply Forall2_cons; [split | ]).
+      { exists 0%N, read_type, (FC_func_native read_type root_inst0 read_code).
+        repeat split; reflexivity. }
+      { unfold wc_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      { exists 1%N, write_type, (FC_func_native write_type root_inst0 write_code).
+        repeat split; reflexivity. }
+      { unfold wc_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      { exists 2%N, (Tf [] []), (FC_func_native (Tf [] []) wc_inst0 (Build_module_func 2%N [] [])).
+        repeat split; reflexivity. }
+      { unfold wc_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
+      apply Forall2_nil.
     + repeat constructor; eexists; split; reflexivity.
   - exists 4%N. split; [left; reflexivity | reflexivity].
-  - exists 3%N. split; [left; reflexivity | reflexivity].
+  - exists 3%N. split; [left; reflexivity | split; reflexivity].
 Qed.
 
 Theorem artifact_accepted : WcContract.accepted root_bytes wc_bytes.

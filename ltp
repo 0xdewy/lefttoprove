@@ -181,7 +181,7 @@ cmd_claim() {
     set -- $line
     status=$2 claim=$5
     case $status in open|needs-spec) ;; *) die "$target is $status, not open" ;; esac
-    if [ "$status" = needs-spec ] && [ "$kind" = proof ]; then
+    if [ "$kind" = proof ] && { [ "$status" = needs-spec ] || [ ! -f "$root/targets/$target/Contract.v" ]; }; then
         die "$target needs a scope first: ./ltp claim $target --scope"
     fi
     handoff=
