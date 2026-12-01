@@ -60,8 +60,8 @@ image_tag() {
 
 fetch() { curl --fail --silent --show-error --location --retry 2 "$1"; }
 
-# Prints one line per catalogue target: name status starter seeds claim
-# where claim is "-" or "#N[:expired][:draft]" for the newest open PR.
+# Prints one line per target with status, starter flag, seeds, open PRs,
+# the recommended obligation (if any), and a checked-milestone flag.
 board() (
     need curl
     need python3
@@ -99,8 +99,11 @@ for pull in pulls:
     claims.setdefault(match.group(1), []).append(tag)
 for target in catalogue:
     name = target["name"]
+    obligations = target.get("obligations", [])
+    next_step = next((item["id"] for item in obligations if item.get("recommended")), "-")
+    milestone = any(item.get("status") == "proved" for item in obligations)
     print(name, target.get("status", "?"), "1" if target.get("starter") else "0",
-          target.get("seeds") or 0, ",".join(claims.get(name, [])) or "-")
+          target.get("seeds") or 0, ",".join(claims.get(name, [])) or "-", next_step, int(milestone))
 EOF
 )
 
@@ -114,7 +117,7 @@ cmd_next() {
     done
     rows=$(board)
     # A target is free if every open PR on it has an expired claim.
-    free=$(printf '%s\n' "$rows" | while read -r name status starter seeds claim; do
+    free=$(printf '%s\n' "$rows" | while read -r name status starter seeds claim obligation milestone; do
         case $status in (open|needs-spec) ;; (*) continue ;; esac
         busy=0
         if [ "$claim" != - ]; then
@@ -123,25 +126,35 @@ cmd_next() {
             done
         fi
         [ "$busy" = 1 ] && continue
-        rank=2
-        [ "$status" = open ] && rank=1
-        [ "$status" = open ] && [ -f "$root/targets/$name/Contract.v" ] && rank=0
-        printf '%s %s %s %s %s %s\n' "$rank" "$((1 - starter))" "$seeds" "$name" "$status" "$claim"
+        rank=3
+        kind=scope
+        if [ "$status" = open ]; then
+            rank=2
+            if [ "$obligation" != - ]; then
+                rank=0
+            elif [ "$milestone" = 0 ] && [ -f "$root/targets/$name/Contract.v" ]; then
+                rank=1
+                kind=proof
+            fi
+        fi
+        printf '%s %s %s %s %s %s %s %s %s\n' "$rank" "$((1 - starter))" "$seeds" "$name" "$status" "$claim" "$obligation" "$milestone" "$kind"
     done | sort -k1,1n -k2,2n -k3,3nr -k4,4)
     [ -n "$free" ] || die "every open target has an active claim"
     if [ "$all" = 1 ]; then limit=100000; else limit=10; fi
     printf '%-10s %-11s %6s  %s\n' TARGET STATUS SEEDS NOTE
-    printf '%s\n' "$free" | head -n "$limit" | while read -r rank notstarter seeds name status claim; do
+    printf '%s\n' "$free" | head -n "$limit" | while read -r rank notstarter seeds name status claim obligation milestone kind; do
         n=
-        [ "$rank" = 0 ] && n="Contract.v in repo"
+        [ "$kind" = proof ] && n="Contract.v in repo"
+        [ "$milestone" = 1 ] && n="next scope needed after checked milestone"
+        [ "$obligation" != - ] && n="scope $obligation"
         [ "$status" = needs-spec ] && n="needs a scope PR first"
         [ "$claim" != - ] && n="${n:+$n; }expired claim $claim"
         printf '%-10s %-11s %6s  %s\n' "$name" "$status" "$seeds" "$n"
     done
     best=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f4)
-    best_status=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f5)
+    best_kind=$(printf '%s\n' "$free" | head -n 1 | cut -d' ' -f9)
     kind=
-    if [ "$best_status" = needs-spec ] || [ ! -f "$root/targets/$best/Contract.v" ]; then kind=" --scope"; fi
+    [ "$best_kind" = scope ] && kind=" --scope"
     printf '\nNext: %s  (brief: %s/briefs/%s.txt)\n' "$best" "$SITE" "$best"
     printf 'Claim it with: ./ltp claim %s%s\n' "$best" "$kind"
 }
