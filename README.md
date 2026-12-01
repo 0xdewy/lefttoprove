@@ -68,6 +68,20 @@ WASMCERT=/path/to/WasmCert-Rocq python3 .github/scripts/accept.py \
 
 A maintainer reviews and merges submissions. Before merging a registered proof, replay it against the contract on current `main`. A closed contract can cover a milestone or a full target. Record a milestone in its pull request and task brief. Use the `proof-accepted` label only when the merged proof covers the full catalogue profile, since that label awards the target's seeds. Scope changes and proofs without a registered contract require manual review.
 
+## Published proof replays
+
+[Recheck proofs](https://github.com/bloom-directory/lefttoprove/actions/workflows/recheck.yml)
+uploads a `proof-replay-bundle` on `main` when every registered target passes. The
+bundle contains the exact `.wasm` files the checker used. Its
+`manifest.json` records the commit, checker image, contract statements,
+assumptions, and artifact hashes. Every entry in `.github/targets.json`
+is included automatically. See each target's `SPEC.md` for the scope of
+its registered contract.
+
+[Left to Prove](https://lefttoprove.com/proofs/) links to successful
+main-branch replay bundles. For a fresh main-branch bundle, run
+**Recheck proofs** on `main` from the repository's Actions tab.
+
 ## Licence
 
 [Apache-2.0](LICENSE).

@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
@@ -77,6 +79,43 @@ class OutputTests(unittest.TestCase):
             accept["check_assumptions"](["cheat"], ["RootIO.Root.cheat"], ALLOWLIST)
         with self.assertRaisesRegex(Rejected, "resolve"):
             accept["check_assumptions"](["cheat"], [], ALLOWLIST)
+
+
+class BundleTests(unittest.TestCase):
+    def setUp(self):
+        self.wasm = b"\x00asm\x01\x00\x00\x00"
+        self.digest = hashlib.sha256(self.wasm).hexdigest()
+        self.target = {
+            "proof": "Sample",
+            "statement": "Specs.SampleContract.accepted",
+            "contracts": [{"module": "SampleContract", "path": "targets/sample/Contract.v"}],
+            "artifacts": [{"name": "bytes", "wat": "targets/sample/sample.wat"}],
+        }
+        self.report = accept["parse_output"](
+            f"@@ wasm-tools wasm-tools 1.252.0\n@@ sha256 bytes {self.digest}\n"
+            f"@@ wasm bytes {self.wasm.hex()}\n@@ stage done\n"
+        )
+        self.report["axioms"] = []
+
+    def test_bundle_contains_the_checked_bytes_for_a_registered_target(self):
+        self.report["checked_wasm"] = accept["bundle_target"](self.target, self.report)
+        config = {"namespace": "RootIO", "targets": {"sample": self.target}}
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "bundle"
+            accept["write_bundle"](bundle, "revision", "image", config, {"sample": self.report})
+            manifest = json.loads((bundle / "manifest.json").read_text())
+            self.assertEqual(manifest["revision"], "revision")
+            self.assertEqual(manifest["checker_image_id"], "image")
+            entry = manifest["targets"]["sample"]
+            self.assertEqual(entry["theorem"], "RootIO.Sample.artifact_accepted")
+            artifact = entry["artifacts"][0]
+            self.assertEqual(artifact["sha256"], self.digest)
+            self.assertEqual((bundle / artifact["file"]).read_bytes(), self.wasm)
+
+    def test_bundle_rejects_missing_duplicate_or_changed_bytes(self):
+        for wasm in ([], self.report["wasm"] * 2, [("bytes", "ff")], [("bytes", "invalid")]):
+            with self.subTest(wasm=wasm), self.assertRaises(Rejected):
+                accept["bundle_target"](self.target, {**self.report, "wasm": wasm})
 
 
 class GenerationTests(unittest.TestCase):

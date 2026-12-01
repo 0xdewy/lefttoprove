@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test the submission validator
-        run: python3 -m unittest discover -s .github/scripts
+        run: python3 -B -m unittest discover -s .github/scripts
       - name: Pull checker image
         id: image
         shell: bash
@@ -71,4 +71,17 @@ jobs:
           done
           exit $status
       - name: Check every proof against its contract
-        run: python3 .github/scripts/accept.py --trusted . --submission . --all --image lefttoprove-verifier
+        shell: bash
+        run: |
+          args=(--trusted . --submission . --all --image lefttoprove-verifier)
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            args+=(--replay-bundle "$RUNNER_TEMP/proof-replay-bundle")
+          fi
+          python3 .github/scripts/accept.py "${args[@]}"
+      - name: Upload checked proof artifacts
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: proof-replay-bundle
+          path: ${{ runner.temp }}/proof-replay-bundle/
+          if-no-files-found: error
