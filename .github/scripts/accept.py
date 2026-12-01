@@ -23,6 +23,7 @@ Rocq checker write to stdout.
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -118,7 +119,7 @@ Print Assumptions accepted_proof.
 """
 
 
-def driver(config, target):
+def driver(config, target, capture_wasm=False):
     namespace = config["namespace"]
     contracts = "\n".join(
         f'rocq compile -q "$@" spec/{item["module"]}.v >&2' for item in target["contracts"]
@@ -129,6 +130,10 @@ def driver(config, target):
         f'embed wasm/{item["name"]}.wasm {item["name"]} >> proof/ArtifactBytes.v'
         for item in target["artifacts"]
     )
+    export_wasm = "\n".join(
+        f'printf "@@ wasm %s %s\\n" {item["name"]} "$(od -An -v -tx1 wasm/{item["name"]}.wasm | tr -d \'[:space:]\')"'
+        for item in target["artifacts"]
+    ) if capture_wasm else ""
     return f"""set -eu
 cd "$(dirname "$0")"
 : "${{WASMCERT:?Set WASMCERT to the built WasmCert-Rocq checkout}}"
@@ -181,11 +186,12 @@ printf '@@ stage check\\n'
 printf '@@ context-begin\\n'
 rocqchk -silent -o "$@" Trusted.Accept 2>&1
 printf '@@ context-end\\n'
+{export_wasm}
 printf '@@ stage done\\n'
 """
 
 
-def prepare(work, config, name, trusted, submission):
+def prepare(work, config, name, trusted, submission, capture_wasm=False):
     target = config["targets"][name]
     for folder in ("spec", "proof", "trusted", "wat"):
         (work / folder).mkdir()
@@ -196,7 +202,7 @@ def prepare(work, config, name, trusted, submission):
     for item in target["artifacts"]:
         shutil.copyfile(regular_file(submission / item["wat"]), work / "wat" / f"{item['name']}.wat")
     (work / "trusted" / "Accept.v").write_text(accept_file(config, target))
-    (work / "run.sh").write_text(driver(config, target))
+    (work / "run.sh").write_text(driver(config, target, capture_wasm))
 
 
 def run(work, image):
@@ -213,7 +219,7 @@ def run(work, image):
 
 def parse_output(text):
     """Split the driver's stdout into its marked parts."""
-    result = {"stage": None, "wasm_tools": None, "sha256": [], "assumptions": None, "context": None}
+    result = {"stage": None, "wasm_tools": None, "sha256": [], "wasm": [], "assumptions": None, "context": None}
     block = None
     lines = []
     for line in text.splitlines():
@@ -230,6 +236,8 @@ def parse_output(text):
                 result["wasm_tools"] = marker[11:]
             elif marker.startswith("sha256 "):
                 result["sha256"].append(tuple(marker[7:].split(" ", 1)))
+            elif marker.startswith("wasm "):
+                result["wasm"].append(tuple(marker[5:].split(" ", 1)))
         elif block:
             lines.append(line)
     return result
@@ -286,10 +294,10 @@ def check_assumptions(printed, checked, allowlist):
     return sorted(set(resolved))
 
 
-def check_target(config, name, trusted, submission, image, any_wasm_tools, allowlist):
+def check_target(config, name, trusted, submission, image, any_wasm_tools, allowlist, capture_wasm=False):
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        prepare(work, config, name, trusted, submission)
+        prepare(work, config, name, trusted, submission, capture_wasm)
         process = run(work, image)
     report = parse_output(process.stdout.decode(errors="replace"))
     expected = config["wasm_tools"]
@@ -304,6 +312,50 @@ def check_target(config, name, trusted, submission, image, any_wasm_tools, allow
     except Rejected as error:
         raise Rejected(error.args[0], report)
     return report
+
+
+def bundle_target(target, report):
+    names = [item["name"] for item in target["artifacts"]]
+    if (not names or len(set(names)) != len(names)
+            or [name for name, _ in report["sha256"]] != names
+            or [name for name, _ in report["wasm"]] != names):
+        raise Rejected("Incomplete or duplicate Wasm artifacts in replay output")
+    artifacts = {}
+    for (name, encoded), (_, digest) in zip(report["wasm"], report["sha256"]):
+        try:
+            wasm = bytes.fromhex(encoded)
+        except ValueError as error:
+            raise Rejected(f"Invalid Wasm encoding for {name}") from error
+        if hashlib.sha256(wasm).hexdigest() != digest:
+            raise Rejected(f"Checked bytes do not match the SHA-256 for {name}")
+        artifacts[name] = wasm
+    return artifacts
+
+
+def write_bundle(destination, revision, image_id, config, reports):
+    if not reports:
+        raise Rejected("No checked targets to publish")
+    destination.mkdir()
+    manifest = {"schema_version": 1, "revision": revision, "checker_image_id": image_id, "targets": {}}
+    for name, report in reports.items():
+        target = config["targets"][name]
+        folder = destination / name
+        folder.mkdir()
+        for artifact, wasm in report["checked_wasm"].items():
+            (folder / f"{artifact}.wasm").write_bytes(wasm)
+        manifest["targets"][name] = {
+            "statement": target["statement"],
+            "theorem": f"{config['namespace']}.{target['proof']}.artifact_accepted",
+            "contracts": target["contracts"],
+            "wasm_tools": report["wasm_tools"],
+            "assumptions": report["axioms"],
+            "artifacts": [
+                {"name": item["name"], "source": item["wat"],
+                 "file": f"{name}/{item['name']}.wasm", "sha256": digest}
+                for item, (_, digest) in zip(target["artifacts"], report["sha256"])
+            ],
+        }
+    (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def summary(name, statement, report, error=None):
@@ -333,12 +385,26 @@ def main(argv=None):
     parser.add_argument("--image", help="replay image; without it, run with local tools")
     parser.add_argument("--any-wasm-tools", action="store_true",
                         help="accept any wasm-tools version, for local tests")
+    parser.add_argument("--replay-bundle", type=Path,
+                        help="export checked Wasm and a manifest to a new directory")
     args = parser.parse_args(argv)
 
     trusted, submission = args.trusted.resolve(), args.submission.resolve()
     config = load_config(trusted)
     allowlist = load_allowlist(trusted)
     names = sorted(config["targets"]) if args.all else [args.target]
+    reports = {}
+    image = args.image
+    if args.replay_bundle:
+        if not args.all or trusted != submission or not args.image or args.any_wasm_tools:
+            parser.error("--replay-bundle requires --all, one checkout and a pinned checker image")
+        if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) for name in names):
+            parser.error("targets.json contains an invalid target ID for a replay bundle")
+        if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"], cwd=trusted):
+            parser.error("--replay-bundle requires a clean checkout")
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=trusted, text=True).strip()
+        image = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", image], text=True).strip()
     status = 0
     for name in names:
         if name not in config["targets"]:
@@ -349,7 +415,11 @@ def main(argv=None):
             continue
         statement = f"{config['targets'][name]['statement']} ..."
         try:
-            report = check_target(config, name, trusted, submission, args.image, args.any_wasm_tools, allowlist)
+            report = check_target(config, name, trusted, submission, image, args.any_wasm_tools, allowlist,
+                                  capture_wasm=bool(args.replay_bundle))
+            if args.replay_bundle:
+                report["checked_wasm"] = bundle_target(config["targets"][name], report)
+                reports[name] = report
         except Rejected as error:
             report = error.args[1] if len(error.args) > 1 else None
             print(f"::error::{name}: {error.args[0]}")
@@ -360,6 +430,8 @@ def main(argv=None):
             print(f"{name}: {artifact} sha256 {digest}")
         print(f"{name}: accepted with " + ", ".join(report["axioms"]))
         write_summary(summary(name, statement, report))
+    if args.replay_bundle and not status:
+        write_bundle(args.replay_bundle, revision, image, config, reports)
     return status
 
 

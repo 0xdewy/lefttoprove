@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: [".github/**", "targets/**/Contract.v", "targets/**/verify.sh", "ltp"]
+    paths: [".github/**", "targets/**", "ltp"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test the submission validator
-        run: python3 -m unittest discover -s .github/scripts
+        run: python3 -B -m unittest discover -s .github/scripts
       - name: Pull checker image
         id: image
         shell: bash
@@ -70,5 +70,13 @@ jobs:
             fi
           done
           exit $status
-      - name: Check every proof against its contract
-        run: python3 .github/scripts/accept.py --trusted . --submission . --all --image lefttoprove-verifier
+      - name: Check every proof against its contract and assemble the replay bundle
+        run: >-
+          python3 .github/scripts/accept.py --trusted . --submission . --all
+          --image lefttoprove-verifier --replay-bundle "$RUNNER_TEMP/proof-replay-bundle"
+      - name: Upload checked proof artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ github.ref == 'refs/heads/main' && 'proof-replay-bundle' || 'proof-replay-bundle-preview' }}
+          path: ${{ runner.temp }}/proof-replay-bundle/
+          if-no-files-found: error
