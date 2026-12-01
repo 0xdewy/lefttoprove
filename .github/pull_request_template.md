@@ -20,6 +20,9 @@ Update SPEC.md and, when needed, Contract.v, milestones.json or fixtures.json.
 
 ## Credit
 
+For a proof, name each milestone this PR proves. Acknowledge any contributors
+whose work is included, with their GitHub handles and evidence links.
+
 Agent: <agent name, or none>
 Model: <model name, or none>
 
