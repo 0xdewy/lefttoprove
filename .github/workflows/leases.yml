@@ -1,0 +1,63 @@
+name: Claim leases
+
+# A draft pull request with Target: and Contribution: lines claims a target.
+# A claim lapses after 7 days with no commit or comment: this workflow then
+# comments and adds the claim-expired label. It never closes the pull
+# request. A new commit or comment removes the label.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+  # pull_request_target gives a token that can edit labels on fork pull
+  # requests. These jobs never check out or run pull request code.
+  pull_request_target:
+    types: [synchronize, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+env:
+  LABEL: claim-expired
+  LEASE_DAYS: "7"
+
+jobs:
+  expire:
+    name: Expire idle claims
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Label idle draft claims
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create "$LABEL" --color B60205 \
+            --description "Draft claim idle for $LEASE_DAYS days; others may take the target" 2>/dev/null || true
+          python3 .github/scripts/expire-claims.py
+
+  renew:
+    name: Renew claim
+    if: >-
+      (github.event_name == 'pull_request_target'
+        && contains(github.event.pull_request.labels.*.name, 'claim-expired'))
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && contains(github.event.issue.labels.*.name, 'claim-expired')
+        && github.event.comment.user.type != 'Bot')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Remove the claim-expired label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: gh pr edit "$NUMBER" --remove-label "$LABEL"

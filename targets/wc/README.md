@@ -1,0 +1,31 @@
+# wc line and byte count milestone
+
+This milestone is `wc -l -c` on stdin, built on the [root byte I/O layer](../root/README.md). `wc.wat` imports `read_byte` and `write_byte` from `root` and the adapter's `fail` from `root_host`. It reuses `root.wat` and `wasi-p1.wat` from `targets/root` without changing them.
+
+## Run wc
+
+With `wasm-tools` and Wasmtime on `PATH`, run from the repository root:
+
+```sh
+printf 'one\ntwo\n' | ./targets/wc/run.sh
+```
+
+This prints `      2       8`. Replay was tested with wasm-tools 1.252.0 and Wasmtime 42.0.1. Both [reference fixtures](https://lefttoprove.com/bundles/wc.json) match byte for byte.
+
+## Replay the proof
+
+Build the pinned WasmCert checkout as described in the [root README](../root/README.md#replay-the-proof), then run:
+
+```sh
+WASMCERT=/path/to/WasmCert-Rocq ./targets/wc/verify.sh
+```
+
+The script assembles and embeds `root.wasm` and `wc.wasm`, compiles the contract and the proof, prints the assumptions, and checks the compiled libraries. When assembly and Rocq run separately, pass both binaries as arguments in that order.
+
+## What the proof covers
+
+`artifact_accepted` in [Wc.v](Wc.v) proves `WcContract.accepted root_bytes wc_bytes` from [Contract.v](Contract.v). Both binaries decode to the modules written out in `Wc.v`. A concrete store shows the two modules link as the contract requires. For every finite stdin, the exported `count` function runs to completion and returns the line and byte counts.
+
+Each read goes through `root.read_byte` to the adapter's `read`, as the contract's adapter hypotheses allow. A read error traps, so `count` only returns on EOF. Output rendering in `_start` is checked by the fixtures, not by the theorem.
+
+`Wc.v` is self-contained. Its step lemmas could later move to a shared `targets/root/Steps.v`. The replay reports WasmCert's upstream assumptions: classical logic, functional extensionality, and abstract SIMD functions. The proof adds no local axioms.

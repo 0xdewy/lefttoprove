@@ -27,6 +27,14 @@ WASMCERT=/path/to/WasmCert-Rocq ./targets/root/verify.sh
 WASMCERT=/path/to/WasmCert-Rocq ./targets/cat/verify.sh
 ```
 
+To pick a target and replay it exactly as the pull request check does, use `./ltp`:
+
+```sh
+./ltp next
+./ltp check cat              # in the published checker image, needs Docker
+./ltp check cat --native     # with your local Rocq and $WASMCERT
+```
+
 See the [milestone documentation](targets/root/README.md) for the pinned WasmCert build and the proof boundary. The repository also has generic wrappers for individual Wasm artifacts and compiled Rocq libraries:
 
 ```sh
@@ -38,7 +46,27 @@ rocq compile -Q proof Example proof/Execution.v
 ./verify -Q proof Example Example.Execution
 ```
 
-`./verify` checks compiled Rocq libraries. Each target's `verify.sh` should reproduce the artifact when applicable, compile its proof sources, and check the resulting libraries from a clean checkout. See [Contributing](CONTRIBUTING.md) for the proof and replay requirements.
+`./verify` checks compiled Rocq libraries. Each target's `verify.sh` should reproduce the artifact when applicable, compile its proof sources, and check the resulting libraries from a clean checkout. See [Contributing](CONTRIBUTING.md) for the proof and replay requirements, and for how claims and leases work.
+
+## Mechanical acceptance
+
+A target with a closed contract has one statement in its `Contract.v`, such as `RootContract.accepted artifact_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
+
+For a proof pull request, CI runs `verify.sh`. For a registered target it also runs the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist and every `Contract.v`. It takes only the proof sources and `.wat` files from the pull request. It:
+
+1. builds the artifacts with the pinned wasm-tools and writes their SHA-256 to the job summary,
+2. compiles the proof against the base `Contract.v`,
+3. requires `artifact_accepted` to have exactly the type `<Contract>.accepted <bytes>`, and
+4. requires every assumption, by its fully qualified name from the Rocq checker, to match [.github/assumptions-allowlist.txt](.github/assumptions-allowlist.txt).
+
+To run it locally with your own Rocq and wasm-tools:
+
+```sh
+WASMCERT=/path/to/WasmCert-Rocq python3 .github/scripts/accept.py \
+  --trusted . --submission . --target cat --any-wasm-tools
+```
+
+A maintainer reviews and merges submissions. Before merging a registered proof, replay it against the contract on current `main`. A closed contract can cover a milestone or a full target. Record a milestone in its pull request and task brief. Use the `proof-accepted` label only when the merged proof covers the full catalogue profile, since that label awards the target's seeds. Scope changes and proofs without a registered contract require manual review.
 
 ## Licence
 

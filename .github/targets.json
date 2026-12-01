@@ -1,0 +1,67 @@
+{
+  "wasm_tools": "1.252.0",
+  "namespace": "RootIO",
+  "targets": {
+    "root": {
+      "contracts": [
+        {"module": "RootContract", "path": "targets/root/Contract.v"}
+      ],
+      "sources": ["targets/root"],
+      "proof": "Root",
+      "statement": "Specs.RootContract.accepted",
+      "artifacts": [
+        {"name": "artifact_bytes", "wat": "targets/root/root.wat"}
+      ]
+    },
+    "cat": {
+      "contracts": [
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
+        {"module": "CatContract", "path": "targets/cat/Contract.v"}
+      ],
+      "sources": ["targets/root", "targets/cat"],
+      "proof": "Cat",
+      "statement": "Specs.CatContract.accepted",
+      "artifacts": [
+        {"name": "artifact_bytes", "wat": "targets/root/root.wat"},
+        {"name": "cat_bytes", "wat": "targets/cat/cat.wat"}
+      ]
+    },
+    "head": {
+      "contracts": [
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
+        {"module": "HeadContract", "path": "targets/head/Contract.v"}
+      ],
+      "sources": ["targets/root", "targets/head"],
+      "proof": "Head",
+      "statement": "Specs.HeadContract.accepted",
+      "artifacts": [
+        {"name": "artifact_bytes", "wat": "targets/root/root.wat"},
+        {"name": "head_bytes", "wat": "targets/head/head.wat"}
+      ]
+    },
+    "wc": {
+      "contracts": [
+        {"module": "WcContract", "path": "targets/wc/Contract.v"}
+      ],
+      "sources": ["targets/wc"],
+      "proof": "Wc",
+      "statement": "Specs.WcContract.accepted",
+      "artifacts": [
+        {"name": "root_bytes", "wat": "targets/root/root.wat"},
+        {"name": "wc_bytes", "wat": "targets/wc/wc.wat"}
+      ]
+    },
+    "uniq": {
+      "contracts": [
+        {"module": "UniqContract", "path": "targets/uniq/Contract.v"}
+      ],
+      "sources": ["targets/uniq"],
+      "proof": "Uniq",
+      "statement": "Specs.UniqContract.accepted",
+      "artifacts": [
+        {"name": "root_bytes", "wat": "targets/root/root.wat"},
+        {"name": "uniq_bytes", "wat": "targets/uniq/uniq.wat"}
+      ]
+    }
+  }
+}

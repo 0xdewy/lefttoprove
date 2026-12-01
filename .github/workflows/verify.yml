@@ -26,10 +26,22 @@ jobs:
       - name: Validate target and contribution type
         id: submission
         run: python3 .github/scripts/validate-submission.py
+      - name: Pull checker image
+        id: image
+        if: steps.submission.outputs.kind == 'proof'
+        shell: bash
+        run: |
+          image=ghcr.io/bloom-directory/lefttoprove-checker:$(sh ltp image-tag)
+          if docker pull "$image"; then
+            docker tag "$image" lefttoprove-verifier
+            echo "pulled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not pull $image. Building the checker image instead."
+          fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.submission.outputs.kind == 'proof'
+        if: steps.submission.outputs.kind == 'proof' && steps.image.outputs.pulled != 'true'
       - name: Build replay environment
-        if: steps.submission.outputs.kind == 'proof'
+        if: steps.submission.outputs.kind == 'proof' && steps.image.outputs.pulled != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .github/proof-toolchain
@@ -47,3 +59,28 @@ jobs:
             --security-opt no-new-privileges lefttoprove-verifier \
             sh -ec 'work=$(mktemp -d); tar -xf - -C "$work"; cd "$work"; exec opam exec -- sh "$1"' \
             sh "targets/$TARGET/verify.sh"
+      # The acceptance check runs the base branch's checker, targets.json,
+      # allowlist and Contract.v files. Only the proof sources and .wat files
+      # come from the pull request.
+      - name: Check the ${{ steps.submission.outputs.target }} proof against its contract
+        if: steps.submission.outputs.kind == 'proof'
+        env:
+          TARGET: ${{ steps.submission.outputs.target }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -o pipefail
+          trusted=$(mktemp -d)
+          git archive "$BASE_SHA" .github targets | tar -x -C "$trusted"
+          if [ ! -f "$trusted/.github/scripts/accept.py" ]; then
+            echo "::error::The base branch has no acceptance checker."
+            exit 1
+          fi
+          registration=$(python3 -c 'import json, sys; print(sys.argv[2] in json.load(open(sys.argv[1]))["targets"])' \
+            "$trusted/.github/targets.json" "$TARGET")
+          if [ "$registration" = False ]; then
+            echo "::notice::No closed contract on the base branch. This proof requires manual review."
+            exit 0
+          fi
+          python3 "$trusted/.github/scripts/accept.py" --trusted "$trusted" \
+            --submission "$PWD" --target "$TARGET" --image lefttoprove-verifier

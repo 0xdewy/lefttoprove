@@ -1,0 +1,7 @@
+# Fully qualified axioms a proof may depend on, checked by
+# .github/scripts/accept.py. Each line is a shell-style pattern.
+# These are WasmCert-Rocq's upstream transitive assumptions.
+Stdlib.Reals.ClassicalDedekindReals.*
+Stdlib.Logic.FunctionalExtensionality.functional_extensionality_dep
+Stdlib.Logic.Classical_Prop.classic
+Wasm.simd_execute.SIMD_ops.*_str

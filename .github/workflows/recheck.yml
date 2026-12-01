@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: [".github/**", "targets/**/verify.sh"]
+    paths: [".github/**", "targets/**/verify.sh", "ltp"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -29,8 +29,21 @@ jobs:
           persist-credentials: false
       - name: Test the submission validator
         run: python3 -m unittest discover -s .github/scripts
+      - name: Pull checker image
+        id: image
+        shell: bash
+        run: |
+          image=ghcr.io/bloom-directory/lefttoprove-checker:$(sh ltp image-tag)
+          if docker pull "$image"; then
+            docker tag "$image" lefttoprove-verifier
+            echo "pulled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not pull $image. Building the checker image instead."
+          fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.image.outputs.pulled != 'true'
       - name: Build replay environment
+        if: steps.image.outputs.pulled != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .github/proof-toolchain
@@ -57,3 +70,5 @@ jobs:
             fi
           done
           exit $status
+      - name: Check every proof against its contract
+        run: python3 .github/scripts/accept.py --trusted . --submission . --all --image lefttoprove-verifier
