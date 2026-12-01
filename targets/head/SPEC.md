@@ -9,7 +9,7 @@ The first profile is stdin-only `head -n N` for bounded nonnegative `N`. Output 
 A submission is accepted when this theorem replays, with exactly this type:
 
 ```coq
-Theorem artifact_accepted : HeadContract.accepted root_bytes head_bytes.
+Theorem lines_accepted : HeadContract.lines root_bytes head_bytes.
 ```
 
 `root_bytes` is the assembled `targets/root/root.wat` and `head_bytes` is the submitted `head.wasm`. `accepted` is closed: [Contract.v](Contract.v) and the root contract define everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:

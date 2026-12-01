@@ -31,11 +31,41 @@ def validate_scope(folder, changes):
     spec = str(folder / "SPEC.md")
     if spec not in changes:
         sys.exit(f"A scope submission must change {spec}.")
-    allowed = {spec, str(folder / "Contract.v"), str(folder / "fixtures.json"), str(folder / "milestones.json")}
+    contract = str(folder / "Contract.v")
+    allowed = {spec, contract, str(folder / "fixtures.json"), str(folder / "milestones.json")}
+    # A contract change can rename or restate a milestone the target already
+    # proves. The same submission may then update the target's Rocq proofs so
+    # those milestones stay proved, which Recheck proofs replays. It can't
+    # change the artifact, so it can't prove anything new about it.
+    proofs = {path for path in changes if path.endswith(".v") and path != contract}
+    if proofs and contract not in changes:
+        sys.exit(f"A scope submission may change Rocq proofs in {folder} only together with {contract}.")
     for path in changes:
-        if path not in allowed:
+        if path not in allowed and path not in proofs:
             sys.exit("A scope submission may only change SPEC.md, Contract.v, fixtures.json, "
-                     f"and milestones.json in {folder}: {path}")
+                     f"milestones.json, and, with Contract.v, Rocq proofs in {folder}: {path}")
+    for path in proofs:
+        source = Path(path)
+        if source.is_file():
+            found = first_unproven_token(source.read_text())
+            if found:
+                sys.exit(f"{source} uses {found}. Proofs must be complete and add no axioms.")
+    validate_milestone_statements(folder)
+
+
+def validate_milestone_statements(folder):
+    # Mirrors accept.py, so a scope submission learns about it before merge.
+    path = folder / "milestones.json"
+    if not path.is_file():
+        return
+    try:
+        milestones = json.loads(path.read_text())["milestones"]
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"Can't read {path}.")
+    for entry in milestones:
+        if isinstance(entry, dict) and entry.get("statement") == "accepted":
+            sys.exit(f"{path}: give {entry.get('id')} its own statement; "
+                     "`accepted` is the conjunction of the milestones.")
 
 
 def validate_proof_changes(folder, changes):

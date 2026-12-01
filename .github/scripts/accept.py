@@ -113,6 +113,12 @@ def load_milestones(trusted, name):
         for field in ("statement", "theorem"):
             if not isinstance(entry.get(field), str) or not IDENT.fullmatch(entry[field]):
                 raise Rejected(f"{where}: bad {field} for {identifier}")
+        # The headline is the conjunction of the milestones. A milestone that
+        # used `accepted` itself would have to be renamed, along with its
+        # proof, before a scope pull request could add a second one.
+        if entry["statement"] == "accepted":
+            raise Rejected(f"{where}: give {identifier} its own statement; "
+                           "`accepted` is the conjunction of the milestones")
         requires = entry.setdefault("requires", [])
         if not isinstance(requires, list) or not all(isinstance(item, str) for item in requires):
             raise Rejected(f"{where}: requires must be a list of milestone ids for {identifier}")

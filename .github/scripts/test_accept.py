@@ -97,7 +97,7 @@ class BundleTests(unittest.TestCase):
             "statement": "Specs.SampleContract.accepted",
             "contracts": [{"module": "SampleContract", "path": "targets/sample/Contract.v"}],
             "artifacts": [{"name": "bytes", "wat": "targets/sample/sample.wat"}],
-            "milestones": [{"id": "sample.all", "statement": "accepted", "theorem": "artifact_accepted",
+            "milestones": [{"id": "sample.all", "statement": "all", "theorem": "all_accepted",
                             "requires": []}],
         }
         self.report = accept["parse_output"](
@@ -119,7 +119,7 @@ class BundleTests(unittest.TestCase):
             self.assertEqual(manifest["checker_image_id"], "image")
             entry = manifest["targets"]["sample"]
             self.assertTrue(entry["accepted"])
-            self.assertEqual(entry["milestones"][0]["theorem"], "RootIO.Sample.artifact_accepted")
+            self.assertEqual(entry["milestones"][0]["theorem"], "RootIO.Sample.all_accepted")
             self.assertEqual(entry["milestones"][0]["status"], "proved")
             artifact = entry["artifacts"][0]
             self.assertEqual(artifact["sha256"], self.digest)
@@ -138,11 +138,23 @@ class GenerationTests(unittest.TestCase):
 
     def test_accept_requires_the_exact_type(self):
         text = accept["accept_file"](self.config, self.cat, self.cat["milestones"][0])
-        self.assertIn("let found := type of RootIO.Cat.artifact_accepted in", text)
+        self.assertIn("let found := type of RootIO.Cat.copy_accepted in", text)
         self.assertIn(
-            "constr_eq found (Specs.CatContract.accepted "
+            "constr_eq found (Specs.CatContract.copy "
             "RootIO.ArtifactBytes.root_bytes RootIO.ArtifactBytes.cat_bytes)", text)
         self.assertIn("Print Assumptions accepted_proof.", text)
+
+    def test_a_milestone_cannot_use_the_headline_as_its_statement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "targets" / "sample"
+            folder.mkdir(parents=True)
+            entry = {"id": "sample.all", "statement": "accepted", "theorem": "all_accepted"}
+            (folder / "milestones.json").write_text(json.dumps({"milestones": [entry]}))
+            with self.assertRaisesRegex(Rejected, "its own statement"):
+                accept["load_milestones"](Path(directory), "sample")
+            entry["statement"] = "all"
+            (folder / "milestones.json").write_text(json.dumps({"milestones": [entry]}))
+            self.assertEqual(accept["load_milestones"](Path(directory), "sample")[0]["statement"], "all")
 
     def test_root_milestone_names_its_own_statement_and_theorem(self):
         root = self.config["targets"]["root"]
@@ -163,7 +175,7 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("fun b0 => iff_refl _", text)
         two = {**self.cat, "milestones": self.cat["milestones"]}
         self.assertIn("forall (b0 : list Byte.byte) (b1 : list Byte.byte), "
-                      "Specs.CatContract.accepted b0 b1 <-> (Specs.CatContract.accepted b0 b1)",
+                      "Specs.CatContract.accepted b0 b1 <-> (Specs.CatContract.copy b0 b1)",
                       accept["headline_file"](two))
 
     def test_probe_output_is_discarded(self):

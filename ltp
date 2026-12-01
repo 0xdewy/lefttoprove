@@ -248,12 +248,19 @@ cmd_claim() {
     if [ -n "$obligation" ]; then
         task=$obligation
         entry=$(printf '%s' "$listed" | tr ',' '\n' | awk -F: -v id="$obligation" '$1 == id') || true
-        [ -n "$entry" ] || die "$obligation is not a milestone of $target; see $SITE/bundles/$target.json"
-        ostatus=$(printf '%s' "$entry" | cut -d: -f2)
-        ocontract=$(printf '%s' "$entry" | cut -d: -f3)
-        [ "$ostatus" != proved ] || die "$obligation is already proved"
-        if [ "$kind" = proof ] && [ "$ocontract" != 1 ]; then
-            die "$obligation has no contract yet: ./ltp claim $obligation --scope"
+        case $obligation in "$target".*) ;; *) die "$obligation is not a milestone of $target" ;; esac
+        if [ -z "$entry" ]; then
+            # A scope pull request registers a new milestone, so it can be
+            # claimed before milestones.json lists it. A proof can't.
+            [ "$kind" = scope ] || die "$obligation is not a milestone of $target yet: ./ltp claim $obligation --scope"
+            note "$obligation is a new milestone; the scope registers it in targets/$target/milestones.json"
+        else
+            ostatus=$(printf '%s' "$entry" | cut -d: -f2)
+            ocontract=$(printf '%s' "$entry" | cut -d: -f3)
+            [ "$ostatus" != proved ] || die "$obligation is already proved"
+            if [ "$kind" = proof ] && [ "$ocontract" != 1 ]; then
+                die "$obligation has no contract yet: ./ltp claim $obligation --scope"
+            fi
         fi
     elif [ "$kind" = proof ] && { [ "$status" = needs-spec ] || [ ! -f "$root/targets/$target/Contract.v" ]; }; then
         die "$target needs a scope first: ./ltp claim $target --scope"

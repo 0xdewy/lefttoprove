@@ -250,8 +250,8 @@ End Execution.
    and head_bytes is the submitted head.wasm, embedded by the replay
    environment. The proof is checked against this type exactly:
 
-     Theorem artifact_accepted : HeadContract.accepted root_bytes head_bytes. *)
-Definition accepted (root_bytes head_bytes : list Byte.byte) : Prop :=
+     Theorem lines_accepted : HeadContract.lines root_bytes head_bytes. *)
+Definition lines (root_bytes head_bytes : list Byte.byte) : Prop :=
   exists root_m head_m,
     run_parse_module root_bytes = Some root_m /\
     run_parse_module head_bytes = Some head_m /\
@@ -259,3 +259,11 @@ Definition accepted (root_bytes head_bytes : list Byte.byte) : Prop :=
            (runtime : @host hfc memory),
       @head_linkable hfc memory root_m head_m /\
       @head_stdin hfc memory runtime root_m head_m.
+
+(* head's headline: the conjunction of its milestones, in the order
+   milestones.json lists them. The acceptance check requires this shape, and
+   accepts head once every milestone's theorem is checked. A scope pull
+   request adds a milestone by defining its statement above, adding it here
+   and registering it in milestones.json. Proved milestones stay checked. *)
+Definition accepted (root_bytes head_bytes : list Byte.byte) : Prop :=
+  lines root_bytes head_bytes.

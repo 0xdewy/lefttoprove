@@ -24,7 +24,7 @@ The script assembles and embeds `root.wasm` and `wc.wasm`, compiles the contract
 
 ## What the proof covers
 
-`artifact_accepted` in [Wc.v](Wc.v) proves `WcContract.accepted root_bytes wc_bytes` from [Contract.v](Contract.v). The binaries decode to the modules described in root’s proof and `Wc.v`. A concrete store shows the two modules link as the contract requires. For finite stdin shorter than 2^32 bytes under the stated host model, the exported `count` function runs to completion and returns the line and byte counts as unsigned i32 values.
+`count_accepted` in [Wc.v](Wc.v) proves `WcContract.count root_bytes wc_bytes`, the `wc.count` milestone, from [Contract.v](Contract.v). The binaries decode to the modules described in root’s proof and `Wc.v`. A concrete store shows the two modules link as the contract requires. For finite stdin shorter than 2^32 bytes under the stated host model, the exported `count` function runs to completion and returns the line and byte counts as unsigned i32 values.
 
 Each read goes through `root.read_byte` to the adapter's `read`, as the contract's adapter hypotheses allow. A read error traps, so `count` only returns on EOF. Output rendering in `_start` is checked by the fixtures, not by the theorem.
 

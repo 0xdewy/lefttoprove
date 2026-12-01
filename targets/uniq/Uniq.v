@@ -1622,7 +1622,7 @@ Qed.
 
 End Store.
 
-Theorem artifact_accepted : UniqContract.accepted root_bytes uniq_bytes.
+Theorem adjacent_accepted : UniqContract.adjacent root_bytes uniq_bytes.
 Proof.
   exists Root.root_module, uniq_module.
   split; [exact Root.root_decodes |]. split; [exact uniq_decodes |].
@@ -1639,4 +1639,4 @@ Proof.
            root_read root_write entry ma Hhost Hlinked Hroot_r Hroot_w Huniq Hma q f Hready Hlines).
 Qed.
 
-Print Assumptions artifact_accepted.
+Print Assumptions adjacent_accepted.
