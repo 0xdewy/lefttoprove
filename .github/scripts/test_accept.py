@@ -144,6 +144,24 @@ class GenerationTests(unittest.TestCase):
             "RootIO.ArtifactBytes.root_bytes RootIO.ArtifactBytes.cat_bytes)", text)
         self.assertIn("Print Assumptions accepted_proof.", text)
 
+    def test_proofs_cannot_mention_a_headline(self):
+        found = lambda text: bool(accept["HEADLINE"].search(accept["rocq_code"](text)))
+        for text in ("Theorem x : CatContract.accepted a b.", "apply accepted.",
+                     "exact RootContract.accepted.", 'Definition q := "a""b" ++ accepted.'):
+            with self.subTest(text=text):
+                self.assertTrue(found(text))
+        for text in ("Theorem copy_accepted : CatContract.copy a b.", "Lemma accepted_ok : True.",
+                     "(* accepted (* nested accepted *) *) Definition y := 1.",
+                     'Definition s := "accepted".', '(* "*)" accepted *) Definition z := 1.'):
+            with self.subTest(text=text):
+                self.assertFalse(found(text))
+
+    def test_current_proofs_mention_no_headline(self):
+        for path in sorted((REPO / "targets").glob("*/*.v")):
+            if path.name != "Contract.v":
+                with self.subTest(path=path):
+                    self.assertIsNone(accept["HEADLINE"].search(accept["rocq_code"](path.read_text())))
+
     def test_a_milestone_cannot_use_the_headline_as_its_statement(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "targets" / "sample"
