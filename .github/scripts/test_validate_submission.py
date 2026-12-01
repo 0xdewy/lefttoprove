@@ -6,6 +6,7 @@ import unittest
 validator = runpy.run_path(str(Path(__file__).with_name("validate-submission.py")))
 first_unproven_token = validator["first_unproven_token"]
 validate_scope = validator["validate_scope"]
+validate_maintenance = validator["validate_maintenance"]
 
 
 class RocqTokenTests(unittest.TestCase):
@@ -38,6 +39,30 @@ class ScopeTests(unittest.TestCase):
     def test_spec_change_is_required(self):
         with self.assertRaisesRegex(SystemExit, "must change"):
             validate_scope(self.target, [str(self.target / "Contract.v")])
+
+
+class MaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        self.pull = {
+            "head": {"repo": {"id": 1}},
+            "base": {"repo": {"id": 1}},
+        }
+        self.changes = ["targets/wc/Contract.v", "targets/uniq/Uniq.v"]
+
+    def test_accepts_same_repository_branch_with_full_recheck(self):
+        validate_maintenance(self.pull, "repository", self.changes)
+
+    def test_rejects_forks_and_detached_repository_references(self):
+        for repository in ({"id": 2}, None):
+            with self.subTest(repository=repository), self.assertRaisesRegex(SystemExit, "base repository"):
+                pull = dict(self.pull, head={"repo": repository})
+                validate_maintenance(pull, "repository", self.changes)
+
+    def test_requires_reserved_target_and_full_recheck_path(self):
+        with self.assertRaisesRegex(SystemExit, "Target: repository"):
+            validate_maintenance(self.pull, "wc", self.changes)
+        with self.assertRaisesRegex(SystemExit, "covered by Recheck proofs"):
+            validate_maintenance(self.pull, "repository", ["targets/wc/Wc.v"])
 
 
 if __name__ == "__main__":

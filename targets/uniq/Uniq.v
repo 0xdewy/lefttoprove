@@ -824,12 +824,13 @@ Lemma uniq_own q k func type : ready q ->
 Proof.
   intros Hready Hfunc Htype.
   destruct (proj2 (ready_linked q Hready)) as [_ [[imports [own [Hfuncs [Himports Hown]]]] _]].
-  pose proof (Forall2_length Himports) as Hlen; simpl in Hlen.
+  pose proof (Forall2_length Himports) as Hlen.
+  change (3 = List.length imports) in Hlen.
   destruct (forall2_left _ _ _ k _ Hown Hfunc) as [a [Ha [type' [Htype' Hstore]]]].
   rewrite Htype in Htype'. injection Htype' as <-.
   exists a. split; [| exact Hstore].
-  rewrite Hfuncs. unfold lookup_N. rewrite Nat2N.id, nth_error_app2 by lia.
-  now replace (3 + k - List.length imports) with k by lia.
+  rewrite Hfuncs. unfold lookup_N. rewrite Nat2N.id, nth_error_app2 by (rewrite <- Hlen; lia).
+  now rewrite <- Hlen, (Nat.add_comm 3 k), Nat.add_sub.
 Qed.
 
 Lemma mem_facts q : ready q ->
@@ -1625,7 +1626,7 @@ Definition root_inst0 :=
   Build_moduleinst [read_type; write_type; arg_byte_type]
     [0%N; 1%N; 2%N; 3%N; 4%N; 5%N; 6%N; 7%N] [] [] [] [] [] [].
 Definition uniq_inst0 :=
-  Build_moduleinst (mod_types uniq_module) [4%N; 5%N; 0%N; 8%N; 9%N; 10%N; 11%N]
+  Build_moduleinst (mod_types uniq_module) [4%N; 5%N; 12%N; 8%N; 9%N; 10%N; 11%N]
     [] [0%N] [] [] [] [].
 Definition store0 : store_record :=
   Build_store_record
@@ -1640,7 +1641,8 @@ Definition store0 : store_record :=
      FC_func_native one_type uniq_inst0 emit_code;
      FC_func_native one_type uniq_inst0 flush_code;
      FC_func_native two_type uniq_inst0 end_line_code;
-     FC_func_native void_type uniq_inst0 uniq_code]
+     FC_func_native void_type uniq_inst0 uniq_code;
+     FC_func_native void_type uniq_inst0 (Build_module_func 2%N [] [])]
     [] [Build_meminst (Build_limits 16%N None) (mem_make (16 * 65536)%N)] [] [] [].
 
 Lemma artifacts_linkable : @linkable hfc memory root_module uniq_module.
@@ -1649,16 +1651,44 @@ Proof.
   split; [| split; [| split; [| split]]].
   - split; [reflexivity |]. split.
     + exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-      * constructor; [| constructor; [| constructor; [| constructor; [| constructor]]]];
-          (split; [eexists; reflexivity |]); unfold root_imports; intros _;
-          split; intros Hn; first [reflexivity | discriminate Hn].
+      * cbn [root_module mod_imports].
+        repeat (apply Forall2_cons; [split | ]).
+        { exists 0%N, read_type, (FC_func_native read_type root_inst0 read_code).
+          repeat split; reflexivity. }
+        { unfold root_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        { exists 1%N, write_type, (FC_func_native write_type root_inst0 write_code).
+          repeat split; reflexivity. }
+        { unfold root_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        { exists 0%N, read_type, (FC_func_native read_type root_inst0 count_args_code).
+          repeat split; reflexivity. }
+        { unfold root_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        { exists 2%N, arg_byte_type, (FC_func_native arg_byte_type root_inst0 arg_byte_code).
+          repeat split; reflexivity. }
+        { unfold root_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        apply Forall2_nil.
       * repeat (constructor; [eexists; split; reflexivity |]). constructor.
     + constructor.
   - split; [reflexivity |]. split.
-    + exists [4%N; 5%N; 0%N], [8%N; 9%N; 10%N; 11%N]. split; [reflexivity |]. split.
-      * constructor; [| constructor; [| constructor; [| constructor]]];
-          (split; [eexists; reflexivity |]); unfold uniq_imports; intros Hm;
-          try discriminate Hm; split; intros Hn; first [reflexivity | discriminate Hn].
+    + exists [4%N; 5%N; 12%N], [8%N; 9%N; 10%N; 11%N]. split; [reflexivity |]. split.
+      * cbn [uniq_module mod_imports].
+        repeat (apply Forall2_cons; [split | ]).
+        { exists 0%N, read_type, (FC_func_native read_type root_inst0 read_code).
+          repeat split; reflexivity. }
+        { unfold uniq_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        { exists 1%N, write_type, (FC_func_native write_type root_inst0 write_code).
+          repeat split; reflexivity. }
+        { unfold uniq_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        { exists 2%N, void_type, (FC_func_native void_type uniq_inst0 (Build_module_func 2%N [] [])).
+          repeat split; reflexivity. }
+        { unfold uniq_imports; intros Hm; try discriminate Hm;
+          split; intros Hn; first [reflexivity | discriminate Hn]. }
+        apply Forall2_nil.
       * repeat (constructor; [eexists; split; reflexivity |]). constructor.
     + constructor; [| constructor].
       eexists. split; [reflexivity |].

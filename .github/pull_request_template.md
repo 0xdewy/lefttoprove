@@ -1,5 +1,9 @@
 Target: <catalogue-id>
-Contribution: <proof or scope>
+Contribution: <proof, scope, or maintenance>
+
+<!-- For maintainers making checker or contract maintenance changes
+from a branch in this repository, set the target to repository and the
+contribution type to maintenance. Recheck proofs runs the full suite. -->
 
 ## Scope
 
