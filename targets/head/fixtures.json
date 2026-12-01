@@ -1,0 +1,118 @@
+[
+  {
+    "name": "two-line prefix",
+    "args": [
+      "-n",
+      "2"
+    ],
+    "stdinHex": "610a620a63",
+    "stdoutHex": "610a620a",
+    "exitStatus": 0
+  },
+  {
+    "name": "zero lines with GNU head",
+    "args": [
+      "-n",
+      "0"
+    ],
+    "stdinHex": "610a",
+    "stdoutHex": "",
+    "exitStatus": 0
+  },
+  {
+    "name": "empty input",
+    "args": [
+      "-n",
+      "3"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "",
+    "exitStatus": 0
+  },
+  {
+    "name": "final line without LF",
+    "args": [
+      "-n",
+      "5"
+    ],
+    "stdinHex": "610a62",
+    "stdoutHex": "610a62",
+    "exitStatus": 0
+  },
+  {
+    "name": "consecutive empty lines",
+    "args": [
+      "-n",
+      "2"
+    ],
+    "stdinHex": "0a0a0a780a",
+    "stdoutHex": "0a0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "embedded NUL",
+    "args": [
+      "-n",
+      "1"
+    ],
+    "stdinHex": "6100620a630a",
+    "stdoutHex": "6100620a",
+    "exitStatus": 0
+  },
+  {
+    "name": "leading zeros",
+    "args": [
+      "-n",
+      "007"
+    ],
+    "stdinHex": "310a320a330a340a350a360a370a380a390a",
+    "stdoutHex": "310a320a330a340a350a360a370a",
+    "exitStatus": 0
+  },
+  {
+    "name": "no arguments gives ten lines",
+    "args": [],
+    "stdinHex": "310a320a330a340a350a360a370a380a390a31300a31310a31320a",
+    "stdoutHex": "310a320a330a340a350a360a370a380a390a31300a",
+    "exitStatus": 0
+  },
+  {
+    "name": "letter count",
+    "args": [
+      "-n",
+      "x"
+    ],
+    "stdinHex": "610a",
+    "stdoutHex": "",
+    "exitStatus": 1
+  },
+  {
+    "name": "empty count",
+    "args": [
+      "-n",
+      ""
+    ],
+    "stdinHex": "610a",
+    "stdoutHex": "",
+    "exitStatus": 1
+  },
+  {
+    "name": "digits then letter",
+    "args": [
+      "-n",
+      "5x"
+    ],
+    "stdinHex": "610a",
+    "stdoutHex": "",
+    "exitStatus": 1
+  },
+  {
+    "name": "missing count",
+    "args": [
+      "-n"
+    ],
+    "stdinHex": "610a",
+    "stdoutHex": "",
+    "exitStatus": 1
+  }
+]
