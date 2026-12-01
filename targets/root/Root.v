@@ -11,24 +11,28 @@ Definition word_type := T_num T_i32.
 Definition read_type := Tf [] [word_type].
 Definition write_type := Tf [word_type] [word_type].
 Definition arg_byte_type := Tf [word_type; word_type] [word_type].
+Definition exit_type := Tf [word_type] [].
 Definition read_code := Build_module_func 0%N [] [BI_call 0%N].
 Definition write_code := Build_module_func 1%N [] [BI_local_get 0%N; BI_call 1%N].
 Definition count_code := Build_module_func 0%N [] [BI_call 2%N].
 Definition byte_code :=
   Build_module_func 2%N [] [BI_local_get 0%N; BI_local_get 1%N; BI_call 3%N].
+Definition exit_code := Build_module_func 3%N [] [BI_local_get 0%N; BI_call 4%N].
 
 Definition root_module :=
-  Build_module [read_type; write_type; arg_byte_type]
-    [read_code; write_code; count_code; byte_code]
+  Build_module [read_type; write_type; arg_byte_type; exit_type]
+    [read_code; write_code; count_code; byte_code; exit_code]
     [] [] [] [] [] None
     [Build_module_import (byte_name "root_host") (byte_name "read_byte") (MID_func 0%N);
      Build_module_import (byte_name "root_host") (byte_name "write_byte") (MID_func 1%N);
      Build_module_import (byte_name "root_host") (byte_name "arg_count") (MID_func 0%N);
-     Build_module_import (byte_name "root_host") (byte_name "arg_byte") (MID_func 2%N)]
-    [Build_module_export (byte_name "read_byte") (MED_func 4%N);
-     Build_module_export (byte_name "write_byte") (MED_func 5%N);
-     Build_module_export (byte_name "arg_count") (MED_func 6%N);
-     Build_module_export (byte_name "arg_byte") (MED_func 7%N)].
+     Build_module_import (byte_name "root_host") (byte_name "arg_byte") (MID_func 2%N);
+     Build_module_import (byte_name "root_host") (byte_name "exit") (MID_func 3%N)]
+    [Build_module_export (byte_name "read_byte") (MED_func 5%N);
+     Build_module_export (byte_name "write_byte") (MED_func 6%N);
+     Build_module_export (byte_name "arg_count") (MED_func 7%N);
+     Build_module_export (byte_name "arg_byte") (MED_func 8%N);
+     Build_module_export (byte_name "exit") (MED_func 9%N)].
 
 Lemma root_decodes : run_parse_module root_bytes = Some root_module.
 Proof. vm_compute. reflexivity. Qed.
@@ -57,17 +61,21 @@ Qed.
 (* Inverting `linked` for the decoded module, for any resolve relation. *)
 Lemma root_linked_shape (s : store_record) inst resolve :
   linked s root_module inst resolve ->
-  exists adapter_read adapter_write adapter_count adapter_byte read write count byte,
+  exists adapter_read adapter_write adapter_count adapter_byte adapter_exit
+         read write count byte exit,
     inst_funcs inst =
-      [adapter_read; adapter_write; adapter_count; adapter_byte; read; write; count; byte] /\
+      [adapter_read; adapter_write; adapter_count; adapter_byte; adapter_exit;
+       read; write; count; byte; exit] /\
     resolve (byte_name "root_host") (byte_name "read_byte") adapter_read /\
     resolve (byte_name "root_host") (byte_name "write_byte") adapter_write /\
     resolve (byte_name "root_host") (byte_name "arg_count") adapter_count /\
     resolve (byte_name "root_host") (byte_name "arg_byte") adapter_byte /\
+    resolve (byte_name "root_host") (byte_name "exit") adapter_exit /\
     lookup_N (s_funcs s) read = Some (FC_func_native read_type inst read_code) /\
     lookup_N (s_funcs s) write = Some (FC_func_native write_type inst write_code) /\
     lookup_N (s_funcs s) count = Some (FC_func_native read_type inst count_code) /\
-    lookup_N (s_funcs s) byte = Some (FC_func_native arg_byte_type inst byte_code).
+    lookup_N (s_funcs s) byte = Some (FC_func_native arg_byte_type inst byte_code) /\
+    lookup_N (s_funcs s) exit = Some (FC_func_native exit_type inst exit_code).
 Proof.
   intros [_ [imports [own [Hfuncs [Himports Hown]]]]].
   cbn [mod_imports mod_funcs root_module] in Himports, Hown.
@@ -79,40 +87,42 @@ Proof.
       let t := fresh "t" in let Ht := fresh "Ht" in let Hl := fresh "Hl" in
       destruct H as [t [Ht Hl]]; cbn in Ht; injection Ht as <-
   end.
-  do 8 eexists. split; [exact Hfuncs |].
+  do 10 eexists. split; [exact Hfuncs |].
   repeat split; eassumption.
 Qed.
 
 Lemma root_read_write_shape (s : store_record) inst adapter_read adapter_write :
   linked s root_module inst (root_imports adapter_read adapter_write) ->
-  exists adapter_count adapter_byte read write count byte,
+  exists adapter_count adapter_byte adapter_exit read write count byte exit,
     inst_funcs inst =
-      [adapter_read; adapter_write; adapter_count; adapter_byte; read; write; count; byte] /\
+      [adapter_read; adapter_write; adapter_count; adapter_byte; adapter_exit;
+       read; write; count; byte; exit] /\
     lookup_N (s_funcs s) read = Some (FC_func_native read_type inst read_code) /\
     lookup_N (s_funcs s) write = Some (FC_func_native write_type inst write_code).
 Proof.
   intro Hlinked.
   destruct (root_linked_shape s inst _ Hlinked)
-    as [r [w [c [b [read [write [count [byte
-       [Hfuncs [Hr [Hw [_ [_ [Hread [Hwrite _]]]]]]]]]]]]]]].
+    as (r & w & c & b & e & read & write & count & byte & ex &
+       Hfuncs & Hr & Hw & _ & _ & _ & Hread & Hwrite & _).
   pose proof (proj1 (Hr eq_refl) eq_refl). pose proof (proj2 (Hw eq_refl) eq_refl). subst r w.
-  exists c, b, read, write, count, byte. repeat split; assumption.
+  exists c, b, e, read, write, count, byte, ex. repeat split; assumption.
 Qed.
 
 Lemma root_arg_shape (s : store_record) inst adapter_count adapter_byte :
   linked s root_module inst (root_arg_imports adapter_count adapter_byte) ->
-  exists adapter_read adapter_write read write count byte,
+  exists adapter_read adapter_write adapter_exit read write count byte exit,
     inst_funcs inst =
-      [adapter_read; adapter_write; adapter_count; adapter_byte; read; write; count; byte] /\
+      [adapter_read; adapter_write; adapter_count; adapter_byte; adapter_exit;
+       read; write; count; byte; exit] /\
     lookup_N (s_funcs s) count = Some (FC_func_native read_type inst count_code) /\
     lookup_N (s_funcs s) byte = Some (FC_func_native arg_byte_type inst byte_code).
 Proof.
   intro Hlinked.
   destruct (root_linked_shape s inst _ Hlinked)
-    as [r [w [c [b [read [write [count [byte
-       [Hfuncs [_ [_ [Hc [Hb [_ [_ [Hcount Hbyte]]]]]]]]]]]]]]]].
+    as (r & w & c & b & e & read & write & count & byte & ex &
+       Hfuncs & _ & _ & Hc & Hb & _ & _ & _ & Hcount & Hbyte & _).
   pose proof (proj1 (Hc eq_refl) eq_refl). pose proof (proj2 (Hb eq_refl) eq_refl). subst c b.
-  exists r, w, read, write, count, byte. repeat split; assumption.
+  exists r, w, e, read, write, count, byte, ex. repeat split; assumption.
 Qed.
 
 (* Each export name resolves to its fixed function index. *)
@@ -123,19 +133,23 @@ Ltac solve_export_index :=
   solve [vm_compute in Hin; discriminate | injection Hin; intros; subst; exact Hlookup].
 
 Lemma root_export_read inst entry :
-  exported root_module inst "read_byte" entry -> lookup_N (inst_funcs inst) 4%N = Some entry.
+  exported root_module inst "read_byte" entry -> lookup_N (inst_funcs inst) 5%N = Some entry.
 Proof. solve_export_index. Qed.
 
 Lemma root_export_write inst entry :
-  exported root_module inst "write_byte" entry -> lookup_N (inst_funcs inst) 5%N = Some entry.
+  exported root_module inst "write_byte" entry -> lookup_N (inst_funcs inst) 6%N = Some entry.
 Proof. solve_export_index. Qed.
 
 Lemma root_export_count inst entry :
-  exported root_module inst "arg_count" entry -> lookup_N (inst_funcs inst) 6%N = Some entry.
+  exported root_module inst "arg_count" entry -> lookup_N (inst_funcs inst) 7%N = Some entry.
+Proof. solve_export_index. Qed.
+
+Lemma root_export_exit inst entry :
+  exported root_module inst "exit" entry -> lookup_N (inst_funcs inst) 9%N = Some entry.
 Proof. solve_export_index. Qed.
 
 Lemma root_export_byte inst entry :
-  exported root_module inst "arg_byte" entry -> lookup_N (inst_funcs inst) 7%N = Some entry.
+  exported root_module inst "arg_byte" entry -> lookup_N (inst_funcs inst) 8%N = Some entry.
 Proof. solve_export_index. Qed.
 
 (* The witness: each adapter import is played by a function of root's own
@@ -149,17 +163,20 @@ Definition witness_adapter_read := 0%N.
 Definition witness_adapter_write := 1%N.
 Definition witness_adapter_count := 2%N.
 Definition witness_adapter_byte := 3%N.
-Definition witness_read := 4%N.
-Definition witness_write := 5%N.
-Definition witness_count := 6%N.
-Definition witness_byte := 7%N.
+Definition witness_adapter_exit := 4%N.
+Definition witness_read := 5%N.
+Definition witness_write := 6%N.
+Definition witness_count := 7%N.
+Definition witness_byte := 8%N.
+Definition witness_exit := 9%N.
 
 Definition witness_imports :=
-  [witness_adapter_read; witness_adapter_write; witness_adapter_count; witness_adapter_byte].
-Definition witness_own := [witness_read; witness_write; witness_count; witness_byte].
+  [witness_adapter_read; witness_adapter_write; witness_adapter_count; witness_adapter_byte;
+   witness_adapter_exit].
+Definition witness_own := [witness_read; witness_write; witness_count; witness_byte; witness_exit].
 
 Definition witness_inst :=
-  Build_moduleinst [read_type; write_type; arg_byte_type]
+  Build_moduleinst [read_type; write_type; arg_byte_type; exit_type]
     (witness_imports ++ witness_own) [] [] [] [] [] [].
 
 Definition witness_funcs : list funcinst :=
@@ -167,10 +184,12 @@ Definition witness_funcs : list funcinst :=
    FC_func_native write_type witness_inst write_code;
    FC_func_native read_type witness_inst count_code;
    FC_func_native arg_byte_type witness_inst byte_code;
+   FC_func_native exit_type witness_inst exit_code;
    FC_func_native read_type witness_inst read_code;
    FC_func_native write_type witness_inst write_code;
    FC_func_native read_type witness_inst count_code;
-   FC_func_native arg_byte_type witness_inst byte_code].
+   FC_func_native arg_byte_type witness_inst byte_code;
+   FC_func_native exit_type witness_inst exit_code].
 
 (* The first address after root's functions, and the k-th one after it. *)
 Definition witness_next : N := N.of_nat (List.length witness_funcs).
@@ -261,10 +280,10 @@ Lemma witness_exports :
   exported root_module witness_inst "arg_byte" witness_byte.
 Proof.
   repeat split.
-  - exists 4%N. split; [left; reflexivity | reflexivity].
-  - exists 5%N. split; [right; left; reflexivity | reflexivity].
-  - exists 6%N. split; [right; right; left; reflexivity | reflexivity].
-  - exists 7%N. split; [right; right; right; left; reflexivity | reflexivity].
+  - exists 5%N. split; [left; reflexivity | reflexivity].
+  - exists 6%N. split; [right; left; reflexivity | reflexivity].
+  - exists 7%N. split; [right; right; left; reflexivity | reflexivity].
+  - exists 8%N. split; [right; right; right; left; reflexivity | reflexivity].
 Qed.
 
 Lemma root_is_linkable : root_linkable root_module.
@@ -274,6 +293,29 @@ Proof.
     witness_adapter_count, witness_adapter_byte, witness_read, witness_write,
     witness_count, witness_byte.
   split; [apply witness_linked |]. repeat split; assumption.
+Qed.
+
+Lemma witness_exit_export : exported root_module witness_inst "exit" witness_exit.
+Proof. exists 9%N. split; [do 4 right; left; reflexivity | reflexivity]. Qed.
+
+Lemma root_is_exit_linkable : root_exit_linkable root_module.
+Proof.
+  destruct witness_exports as [Hr [Hw [Hc Hb]]].
+  exists (witness_store_with []), witness_inst, witness_adapter_read, witness_adapter_write,
+    witness_adapter_count, witness_adapter_byte, witness_adapter_exit,
+    witness_read, witness_write, witness_count, witness_byte, witness_exit.
+  split; [| repeat split; first [assumption | exact witness_exit_export]].
+  split; [reflexivity |].
+  exists witness_imports, witness_own. split; [exact witness_split |]. split.
+  - cbn [root_module mod_imports witness_imports].
+    repeat apply Forall2_cons; try apply Forall2_nil;
+      (split; [eexists; reflexivity |]);
+      unfold root_every_import, root_all_imports, root_imports, root_arg_imports,
+        root_exit_imports;
+      repeat match goal with |- _ /\ _ => split | |- _ -> _ => intro end;
+      try reflexivity;
+      match goal with H : _ = byte_name _ |- _ => vm_compute in H; discriminate end.
+  - exact (witness_own_funcs (witness_store_with []) [] eq_refl).
 Qed.
 
 End Linking.
@@ -297,8 +339,8 @@ Lemma root_read_forwards_at s inst resolve adapter_read entry :
 Proof.
   intros Hlinked Hresolve Hexport hs hs' s' result Hadapter caller.
   destruct (root_linked_shape s inst resolve Hlinked)
-    as [host_read [w [c [b [read [write [count [byte Hshape]]]]]]]].
-  destruct Hshape as [Hfuncs [Hbound [_ [_ [_ [Hread _]]]]]].
+    as [host_read [w [c [b [e [read [write [count [byte [ex Hshape]]]]]]]]]].
+  destruct Hshape as (Hfuncs & Hbound & _ & _ & _ & _ & Hread & _).
   specialize (Hresolve _ Hbound). subst host_read.
   pose proof (root_export_read inst entry Hexport) as Hentry.
   rewrite Hfuncs in Hentry. injection Hentry as <-.
@@ -323,7 +365,7 @@ Proof.
   intros s inst adapter_read adapter_write entry Hlinked Hexport hs hs' s' argument result
     Hadapter caller.
   destruct (root_read_write_shape s inst adapter_read adapter_write Hlinked)
-    as [c [b [read [write [count [byte [Hfuncs [_ Hwrite]]]]]]]].
+    as (c & b & e & read & write & count & byte & ex & Hfuncs & _ & Hwrite).
   pose proof (root_export_write inst entry Hexport) as Hentry.
   rewrite Hfuncs in Hentry. injection Hentry as <-.
   set (f := Build_frame [word argument] inst).
@@ -343,7 +385,7 @@ Proof.
   intros s inst adapter_count adapter_byte entry Hlinked Hexport hs hs' s' result Hadapter
     caller.
   destruct (root_arg_shape s inst adapter_count adapter_byte Hlinked)
-    as [r [w [read [write [count [byte [Hfuncs [Hcount _]]]]]]]].
+    as (r & w & e & read & write & count & byte & ex & Hfuncs & Hcount & _).
   pose proof (root_export_count inst entry Hexport) as Hentry.
   rewrite Hfuncs in Hentry. injection Hentry as <-.
   apply (invoke_native hs s hs' s' caller inst count 0%N [] [word_type] [] [] [BI_call 2%N]
@@ -358,7 +400,7 @@ Proof.
   intros s inst adapter_count adapter_byte entry Hlinked Hexport hs hs' s' index position
     result Hadapter caller.
   destruct (root_arg_shape s inst adapter_count adapter_byte Hlinked)
-    as [r [w [read [write [count [byte [Hfuncs [_ Hbyte]]]]]]]].
+    as (r & w & e & read & write & count & byte & ex & Hfuncs & _ & Hbyte).
   pose proof (root_export_byte inst entry Hexport) as Hentry.
   rewrite Hfuncs in Hentry. injection Hentry as <-.
   set (args := [word index; word position]).
@@ -380,6 +422,63 @@ Proof.
       cbn. rewrite Hfuncs. reflexivity.
 Qed.
 
+(* Invoking a native function whose body, run in its fresh frame, traps:
+   the trap leaves the function's label and frame. *)
+Lemma invoke_native_trap hs s hs' s' caller inst entry index params result_types
+    locals defaults code args final :
+  lookup_N (s_funcs s) entry =
+    Some (FC_func_native (Tf params result_types) inst (Build_module_func index locals code)) ->
+  List.length args = List.length params ->
+  default_vals locals = Some defaults ->
+  reduce_trans (hs, s, Build_frame (args ++ defaults) inst, to_e_list code)
+               (hs', s', final, [AI_trap]) ->
+  reduce_trans (hs, s, caller, v_to_e_list args ++ [AI_invoke entry])
+               (hs', s', caller, [AI_trap]).
+Proof.
+  intros Hentry Hargs Hdefaults Hbody.
+  set (m := List.length result_types).
+  eapply rt_trans with
+    (y := within_wrapper m caller (hs, s, Build_frame (args ++ defaults) inst, to_e_list code)).
+  - apply rt_step. cbn [within_wrapper].
+    eapply r_invoke_native with (x := index) (ts := locals) (es := code)
+      (ts1 := params) (ts2 := result_types) (vs := args)
+      (n := List.length params) (k := List.length locals); try reflexivity; assumption.
+  - eapply rt_trans; [exact (lift_into_wrapper m caller _ _ Hbody) |].
+    cbn [within_wrapper].
+    eapply rt_trans with (y := (hs', s', caller, [AI_frame m final [AI_trap]])).
+    + apply rt_step, r_frame, r_simple, rs_label_trap.
+    + apply rt_step, r_simple, rs_local_trap.
+Qed.
+
+(* exit passes its status to the adapter and ends as the adapter's call
+   ends: returning with no values, or trapping. *)
+Lemma root_exit_forwards : exit_forwards root_module.
+Proof.
+  intros s inst adapter_exit entry Hlinked Hexport hs hs' s' status final Hend Hadapter caller.
+  destruct (root_linked_shape s inst _ Hlinked)
+    as (r & w & c & b & e & read & write & count & byte & ex &
+        Hfuncs & _ & _ & _ & _ & He & _ & _ & _ & _ & Hexit).
+  pose proof (He eq_refl eq_refl). subst e.
+  pose proof (root_export_exit inst entry Hexport) as Hentry.
+  rewrite Hfuncs in Hentry. injection Hentry as <-.
+  set (f := Build_frame [word status] inst).
+  assert (Hbody : reduce_trans (hs, s, f, to_e_list [BI_local_get 0%N; BI_call 4%N])
+                               (hs', s', f, final)).
+  { eapply rt_trans with (y := (hs, s, f, [v_to_e (word status); AI_basic (BI_call 4%N)])).
+    - apply rt_step, (local_get_step (hs, s) f 0%N (word status) [] [AI_basic (BI_call 4%N)]).
+      reflexivity.
+    - eapply rt_trans; [| exact (Hadapter f)].
+      apply rt_step, (call_import hs s f [word status] 4%N).
+      cbn. rewrite Hfuncs. reflexivity. }
+  destruct Hend as [-> | ->].
+  - apply (invoke_native hs s hs' s' caller inst ex 3%N [word_type] [] [] []
+      [BI_local_get 0%N; BI_call 4%N] [word status] [] f);
+      try reflexivity; [exact Hexit | exact Hbody].
+  - apply (invoke_native_trap hs s hs' s' caller inst ex 3%N [word_type] [] [] []
+      [BI_local_get 0%N; BI_call 4%N] [word status] f);
+      try reflexivity; [exact Hexit | exact Hbody].
+Qed.
+
 End Execution.
 
 Theorem io_accepted : RootContract.io root_bytes.
@@ -393,3 +492,12 @@ Proof.
 Qed.
 
 Print Assumptions io_accepted.
+
+Theorem exit_accepted : RootContract.exit root_bytes.
+Proof.
+  exists root_module. split; [exact root_decodes |].
+  intros hfc memory runtime.
+  split; [apply root_is_exit_linkable | apply root_exit_forwards].
+Qed.
+
+Print Assumptions exit_accepted.

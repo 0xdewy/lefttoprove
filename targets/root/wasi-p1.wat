@@ -21,6 +21,11 @@
     i32.const 1
     call $exit)
 
+  ;; exit passes the status to proc_exit, which does not return.
+  (func (export "exit") (param $status i32)
+    local.get $status
+    call $exit)
+
   (func (export "read_byte") (result i32)
     i32.const 0  ;; stdin
     i32.const 0  ;; iovec
