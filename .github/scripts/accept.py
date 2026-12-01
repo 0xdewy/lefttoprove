@@ -113,6 +113,12 @@ def load_milestones(trusted, name):
         for field in ("statement", "theorem"):
             if not isinstance(entry.get(field), str) or not IDENT.fullmatch(entry[field]):
                 raise Rejected(f"{where}: bad {field} for {identifier}")
+        # The headline is the conjunction of the milestones. A milestone that
+        # used `accepted` itself would have to be renamed, along with its
+        # proof, before a scope pull request could add a second one.
+        if entry["statement"] == "accepted":
+            raise Rejected(f"{where}: give {identifier} its own statement; "
+                           "`accepted` is the conjunction of the milestones")
         requires = entry.setdefault("requires", [])
         if not isinstance(requires, list) or not all(isinstance(item, str) for item in requires):
             raise Rejected(f"{where}: requires must be a list of milestone ids for {identifier}")
@@ -143,6 +149,40 @@ def regular_file(path):
     return path
 
 
+def rocq_code(text):
+    """The text with Rocq comments, which nest, and string literals blanked.
+    As in Rocq, a string inside a comment can't end the comment."""
+    out, depth, i, in_string = [], 0, 0, False
+    while i < len(text):
+        if in_string:
+            if text[i] == '"':
+                if text[i + 1:i + 2] == '"':  # "" is an escaped quote
+                    i += 2
+                    continue
+                in_string = False
+            i += 1
+        elif text[i] == '"':
+            in_string = True
+            i += 1
+        elif text.startswith("(*", i):
+            depth += 1
+            i += 2
+        elif depth and text.startswith("*)", i):
+            depth -= 1
+            i += 2
+        else:
+            if not depth:
+                out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+# A proof states only milestone theorems. A theorem about a headline,
+# `accepted`, would break when a scope pull request adds a milestone, and
+# only a change to the proof could fix it.
+HEADLINE = re.compile(r"(?<![\w'.])(?:[A-Za-z_][\w']*\.)*accepted(?![\w'])")
+
+
 def proof_sources(submission, target):
     """The submission's .v files, by file name. Contract.v comes from the
     base branch and ArtifactBytes.v is written by this script."""
@@ -157,6 +197,10 @@ def proof_sources(submission, target):
             if path.name in sources:
                 raise Rejected(f"{path}: another source folder has a file with this name")
             sources[path.name] = regular_file(path)
+            found = HEADLINE.search(rocq_code(path.read_text()))
+            if found:
+                raise Rejected(f"{path}: mentions the headline {found.group(0)}; "
+                               "prove each milestone's statement instead")
     return sources
 
 

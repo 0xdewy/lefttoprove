@@ -568,7 +568,7 @@ Qed.
 
 End Execution.
 
-Theorem artifact_accepted : CatContract.accepted root_bytes cat_bytes.
+Theorem copy_accepted : CatContract.copy root_bytes cat_bytes.
 Proof.
   exists root_module, cat_module.
   split; [exact root_decodes |]. split; [exact cat_decodes |].
@@ -577,4 +577,4 @@ Proof.
   split; [apply cat_copies_traces | apply cat_copies_stdin].
 Qed.
 
-Print Assumptions artifact_accepted.
+Print Assumptions copy_accepted.

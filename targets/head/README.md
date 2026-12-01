@@ -24,7 +24,7 @@ The script assembles and embeds `root.wasm` and `head.wasm`, compiles both contr
 
 ## What the proof covers
 
-`artifact_accepted` in [Head.v](Head.v) proves `HeadContract.accepted` for the assembled `root.wasm` and `head.wasm`. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-the-line-count-from-argv).
+`lines_accepted` in [Head.v](Head.v) proves `HeadContract.lines`, the `head.lines` milestone, for the assembled `root.wasm` and `head.wasm`. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-the-line-count-from-argv).
 
 `head.wat` has three internal functions:
 

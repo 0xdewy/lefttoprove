@@ -6,13 +6,13 @@ The first profile is stdin-only `head -n N` for bounded nonnegative `N`. Output 
 
 ## First milestone: the line count from argv
 
-A submission is accepted when this theorem replays, with exactly this type:
+The `head.lines` milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
-Theorem artifact_accepted : HeadContract.accepted root_bytes head_bytes.
+Theorem lines_accepted : HeadContract.lines root_bytes head_bytes.
 ```
 
-`root_bytes` is the assembled `targets/root/root.wat` and `head_bytes` is the submitted `head.wasm`. `accepted` is closed: [Contract.v](Contract.v) and the root contract define everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
+`root_bytes` is the assembled `targets/root/root.wat` and `head_bytes` is the submitted `head.wasm`. `lines` is closed, and so is `accepted`, the conjunction of head's milestones in [milestones.json](milestones.json): [Contract.v](Contract.v) and the root contract define everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
 
 - **Decoding.** WasmCert decodes both artifacts.
 - **Interface.** `head.wasm` exports a function `head` with no parameters that returns one `i32`: 0 on success and 1 on a usage error. It reads arguments and bytes by importing `root.arg_count`, `root.arg_byte`, `root.read_byte` and `root.write_byte`.

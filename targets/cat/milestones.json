@@ -4,8 +4,8 @@
       "id": "cat.copy",
       "title": "Byte-at-a-time copy",
       "summary": "The copy export copies stdin to stdout one byte at a time through root, for every modeled I/O trace.",
-      "statement": "accepted",
-      "theorem": "artifact_accepted",
+      "statement": "copy",
+      "theorem": "copy_accepted",
       "requires": ["root.io"]
     }
   ]

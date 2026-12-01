@@ -5,7 +5,8 @@ Import ListNotations.
 (* The wc milestone: stdin-only `wc -l -c`, counted through root's
    byte-at-a-time read_byte. This file is the whole statement a proof is
    accepted against. Every name a proof must satisfy is defined here, so a
-   submission supplies only the artifact bytes and a proof of `accepted`. *)
+   submission supplies only the artifact bytes and a proof of each milestone's
+   statement, such as `count`. *)
 
 Definition counts (input : list Byte.byte) : nat * nat :=
   (List.length (List.filter (Byte.eqb Byte.x0a) input), List.length input).
@@ -168,8 +169,8 @@ End Execution.
    targets/root/root.wat and the submitted wc.wasm, embedded by the replay
    environment. The proof is checked against this type exactly:
 
-     Theorem artifact_accepted : WcContract.accepted root_bytes wc_bytes. *)
-Definition accepted (root_bytes wc_bytes : list Byte.byte) : Prop :=
+     Theorem count_accepted : WcContract.count root_bytes wc_bytes. *)
+Definition count (root_bytes wc_bytes : list Byte.byte) : Prop :=
   exists root_m wc_m,
     run_parse_module root_bytes = Some root_m /\
     run_parse_module wc_bytes = Some wc_m /\
@@ -177,3 +178,11 @@ Definition accepted (root_bytes wc_bytes : list Byte.byte) : Prop :=
            (runtime : @host hfc memory),
       @linkable hfc memory root_m wc_m /\
       @counts_stdin hfc memory runtime root_m wc_m.
+
+(* wc's headline: the conjunction of its milestones, in the order
+   milestones.json lists them. The acceptance check requires this shape, and
+   accepts wc once every milestone's theorem is checked. A scope pull
+   request adds a milestone by defining its statement above, adding it here
+   and registering it in milestones.json. Proved milestones stay checked. *)
+Definition accepted (root_bytes wc_bytes : list Byte.byte) : Prop :=
+  count root_bytes wc_bytes.

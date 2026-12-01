@@ -4,8 +4,8 @@
       "id": "wc.count",
       "title": "Count lines and bytes through root",
       "summary": "The count export returns unsigned i32 LF and byte counts for stdin shorter than 2^32 bytes, reading through root.read_byte.",
-      "statement": "accepted",
-      "theorem": "artifact_accepted",
+      "statement": "count",
+      "theorem": "count_accepted",
       "requires": ["root.io"]
     }
   ]

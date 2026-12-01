@@ -36,6 +36,22 @@ def validate_scope(folder, changes):
         if path not in allowed:
             sys.exit("A scope submission may only change SPEC.md, Contract.v, fixtures.json, "
                      f"and milestones.json in {folder}: {path}")
+    validate_milestone_statements(folder)
+
+
+def validate_milestone_statements(folder):
+    # Mirrors accept.py, so a scope submission learns about it before merge.
+    path = folder / "milestones.json"
+    if not path.is_file():
+        return
+    try:
+        milestones = json.loads(path.read_text())["milestones"]
+    except (ValueError, KeyError, TypeError):
+        sys.exit(f"Can't read {path}.")
+    for entry in milestones:
+        if isinstance(entry, dict) and entry.get("statement") == "accepted":
+            sys.exit(f"{path}: give {entry.get('id')} its own statement; "
+                     "`accepted` is the conjunction of the milestones.")
 
 
 def validate_proof_changes(folder, changes):

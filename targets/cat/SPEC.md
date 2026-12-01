@@ -6,13 +6,13 @@ The first profile copies a finite byte stream from stdin to stdout with no argum
 
 ## First milestone: copying through root
 
-A submission is accepted when this theorem replays, with exactly this type:
+The `cat.copy` milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
-Theorem artifact_accepted : CatContract.accepted root_bytes cat_bytes.
+Theorem copy_accepted : CatContract.copy root_bytes cat_bytes.
 ```
 
-`root_bytes` is the assembled `targets/root/root.wat` and `cat_bytes` is the submitted `cat.wasm`. `accepted` is closed: [Contract.v](Contract.v) and the root contract define everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
+`root_bytes` is the assembled `targets/root/root.wat` and `cat_bytes` is the submitted `cat.wasm`. `copy` is closed, and so is `accepted`, the conjunction of cat's milestones in [milestones.json](milestones.json): [Contract.v](Contract.v) and the root contract define everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
 
 - **Decoding.** WasmCert decodes both artifacts.
 - **Interface.** `cat.wasm` exports a function `copy` with no parameters that returns one `i32`: 0 after copying to end of input and 1 after a failure. It reads and writes by importing `root.read_byte` and `root.write_byte`.

@@ -6,7 +6,8 @@ Import ListNotations.
    root's read_byte and writing through root's write_byte, one byte per
    call. This file is the whole statement a proof is accepted against.
    Every name a proof must satisfy is defined here, so a submission
-   supplies only the artifact bytes and a proof of `accepted`. *)
+   supplies only the artifact bytes and a proof of each milestone's
+   statement, such as `adjacent`. *)
 
 (** * Line-level specification *)
 
@@ -276,8 +277,8 @@ End Execution.
    targets/root/root.wat and the submitted uniq.wasm, embedded by the
    replay environment. The proof is checked against this type exactly:
 
-     Theorem artifact_accepted : UniqContract.accepted root_bytes uniq_bytes. *)
-Definition accepted (root_bytes uniq_bytes : list Byte.byte) : Prop :=
+     Theorem adjacent_accepted : UniqContract.adjacent root_bytes uniq_bytes. *)
+Definition adjacent (root_bytes uniq_bytes : list Byte.byte) : Prop :=
   exists root_m uniq_m,
     run_parse_module root_bytes = Some root_m /\
     run_parse_module uniq_bytes = Some uniq_m /\
@@ -285,3 +286,11 @@ Definition accepted (root_bytes uniq_bytes : list Byte.byte) : Prop :=
            (runtime : @host hfc memory),
       @linkable hfc memory root_m uniq_m /\
       @dedups_stdin hfc memory runtime root_m uniq_m.
+
+(* uniq's headline: the conjunction of its milestones, in the order
+   milestones.json lists them. The acceptance check requires this shape, and
+   accepts uniq once every milestone's theorem is checked. A scope pull
+   request adds a milestone by defining its statement above, adding it here
+   and registering it in milestones.json. Proved milestones stay checked. *)
+Definition accepted (root_bytes uniq_bytes : list Byte.byte) : Prop :=
+  adjacent root_bytes uniq_bytes.

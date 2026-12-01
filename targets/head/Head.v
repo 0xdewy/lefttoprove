@@ -1354,11 +1354,11 @@ Proof.
   - intro Husage. eapply head_usage; eassumption.
 Qed.
 
-Theorem artifact_accepted : HeadContract.accepted root_bytes head_bytes.
+Theorem lines_accepted : HeadContract.lines root_bytes head_bytes.
 Proof.
   exists root_module, head_module.
   split; [exact root_decodes | split; [exact head_decodes |]].
   intros hfc memory runtime. split; [exact head_is_linkable | exact (head_stdin_proof runtime)].
 Qed.
 
-Print Assumptions artifact_accepted.
+Print Assumptions lines_accepted.

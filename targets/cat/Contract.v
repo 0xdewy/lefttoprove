@@ -6,7 +6,8 @@ Import ListNotations RootContract.
 (* Milestone 1: stdin-only byte copy through the root byte I/O interface,
    one byte per call. This file is the whole statement a proof is accepted
    against. Every name it mentions is defined here or in RootContract, so a
-   submission supplies only the artifact bytes and a proof of `accepted`. *)
+   submission supplies only the artifact bytes and a proof of each milestone's
+   statement, such as `copy`. *)
 
 Inductive copy_outcome :=
 | Copied (stdout : list Byte.byte)
@@ -203,8 +204,8 @@ End Execution.
    and cat_bytes is the submitted cat.wasm, embedded by the replay
    environment. The proof is checked against this type exactly:
 
-     Theorem artifact_accepted : CatContract.accepted root_bytes cat_bytes. *)
-Definition accepted (root_bytes cat_bytes : list Byte.byte) : Prop :=
+     Theorem copy_accepted : CatContract.copy root_bytes cat_bytes. *)
+Definition copy (root_bytes cat_bytes : list Byte.byte) : Prop :=
   exists root_m cat_m,
     run_parse_module root_bytes = Some root_m /\
     run_parse_module cat_bytes = Some cat_m /\
@@ -213,3 +214,11 @@ Definition accepted (root_bytes cat_bytes : list Byte.byte) : Prop :=
       @cat_linkable hfc memory root_m cat_m /\
       @copies_traces hfc memory runtime root_m cat_m /\
       @copies_stdin hfc memory runtime root_m cat_m.
+
+(* cat's headline: the conjunction of its milestones, in the order
+   milestones.json lists them. The acceptance check requires this shape, and
+   accepts cat once every milestone's theorem is checked. A scope pull
+   request adds a milestone by defining its statement above, adding it here
+   and registering it in milestones.json. Proved milestones stay checked. *)
+Definition accepted (root_bytes cat_bytes : list Byte.byte) : Prop :=
+  copy root_bytes cat_bytes.

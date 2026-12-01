@@ -676,7 +676,7 @@ Proof.
   - exists 3%N. split; [left; reflexivity | split; reflexivity].
 Qed.
 
-Theorem artifact_accepted : WcContract.accepted root_bytes wc_bytes.
+Theorem count_accepted : WcContract.count root_bytes wc_bytes.
 Proof.
   exists Root.root_module, wc_module.
   split; [exact Root.root_decodes |]. split; [exact wc_decodes |].
@@ -687,4 +687,4 @@ Proof.
            adapter_read root_read entry Hhost Hlinked Hroot Hwc q f Hready).
 Qed.
 
-Print Assumptions artifact_accepted.
+Print Assumptions count_accepted.

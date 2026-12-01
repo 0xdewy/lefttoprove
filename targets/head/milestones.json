@@ -4,8 +4,8 @@
       "id": "head.lines",
       "title": "Line prefix",
       "summary": "Read the bounded line count from argv and emit the requested stdin prefix under the successful byte I/O model.",
-      "statement": "accepted",
-      "theorem": "artifact_accepted",
+      "statement": "lines",
+      "theorem": "lines_accepted",
       "requires": ["root.io"]
     }
   ]
