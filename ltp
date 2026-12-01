@@ -62,12 +62,22 @@ fetch() { curl --fail --silent --show-error --location --retry 2 "$1"; }
 
 # Prints one line per catalogue target: name status starter seeds claim
 # where claim is "-" or "#N[:expired][:draft]" for the newest open PR.
-board() {
+board() (
     need curl
     need python3
     tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
     fetch "$SITE/catalogue.json" > "$tmp/catalogue.json" || die "could not fetch $SITE/catalogue.json"
-    fetch "$SITE/api/reviews" > "$tmp/reviews.json" || die "could not fetch $SITE/api/reviews"
+    if ! fetch "$SITE/api/reviews" > "$tmp/reviews.json"; then
+        note "site review data unavailable, reading open pull requests from GitHub"
+        if command -v gh >/dev/null 2>&1 && gh api --paginate --slurp \
+            "repos/$UPSTREAM/pulls?state=open&per_page=100" > "$tmp/github.json" 2>/dev/null; then
+            python3 -c 'import json, sys; print(json.dumps({"pulls": sum(json.load(sys.stdin), [])}))' \
+                < "$tmp/github.json" > "$tmp/reviews.json"
+        else
+            die "could not read open pull requests for $UPSTREAM; check the repository before claiming"
+        fi
+    fi
     python3 - "$tmp/catalogue.json" "$tmp/reviews.json" <<'EOF'
 import json, re, sys
 catalogue = json.load(open(sys.argv[1]))
@@ -92,8 +102,7 @@ for target in catalogue:
     print(name, target.get("status", "?"), "1" if target.get("starter") else "0",
           target.get("seeds") or 0, ",".join(claims.get(name, [])) or "-")
 EOF
-    rm -rf "$tmp"
-}
+)
 
 cmd_next() {
     all=0

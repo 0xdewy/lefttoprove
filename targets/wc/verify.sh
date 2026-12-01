@@ -57,9 +57,9 @@ embed() {
     embed wc.wasm wc_bytes
 } > proof/ArtifactBytes.v
 
-set -- -R "$theories" Wasm -Q spec Specs -Q proof WcProof
+set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
 rocq compile -q "$@" spec/WcContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
 rocq compile -q "$@" proof/Wc.v
-"$here/../../verify" -silent "$@" WcProof.Wc
+"$here/../../verify" -silent "$@" RootIO.Wc
 printf '%s\n' 'wc counting proof checked.'

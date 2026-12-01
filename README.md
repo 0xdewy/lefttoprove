@@ -50,9 +50,9 @@ rocq compile -Q proof Example proof/Execution.v
 
 ## Mechanical acceptance
 
-A target with a closed contract has one statement in its `Contract.v`, such as `RootContract.accepted root_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
+A target with a closed contract has one statement in its `Contract.v`, such as `RootContract.accepted artifact_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
 
-For a proof pull request, CI runs `verify.sh` and then the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist and every `Contract.v`. It takes only the proof sources and `.wat` files from the pull request. It:
+For a proof pull request, CI runs `verify.sh`. For a registered target it also runs the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist and every `Contract.v`. It takes only the proof sources and `.wat` files from the pull request. It:
 
 1. builds the artifacts with the pinned wasm-tools and writes their SHA-256 to the job summary,
 2. compiles the proof against the base `Contract.v`,
@@ -66,7 +66,7 @@ WASMCERT=/path/to/WasmCert-Rocq python3 .github/scripts/accept.py \
   --trusted . --submission . --target cat --any-wasm-tools
 ```
 
-When the check passes on a `Contribution: proof` pull request that changes only files under one target, and no `Contract.v` or `SPEC.md`, the auto-merge workflow labels it `proof-accepted`. If the `LTP_MERGE_TOKEN` secret is set, it also squash-merges it. That secret is a fine-grained personal access token, or a GitHub App token, for this repository with read and write access to contents and pull requests. Without it, the workflow comments that the proof needs a maintainer merge. Scope pull requests, and anything that changes `.github`, always need a maintainer.
+A maintainer reviews and merges submissions. Before merging a registered proof, replay it against the contract on current `main`. A closed contract can cover a milestone or a full target. Record a milestone in its pull request and task brief. Use the `proof-accepted` label only when the merged proof covers the full catalogue profile, since that label awards the target's seeds. Scope changes and proofs without a registered contract require manual review.
 
 ## Licence
 

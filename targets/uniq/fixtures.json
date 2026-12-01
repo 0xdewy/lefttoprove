@@ -1,0 +1,30 @@
+[
+  {
+    "name": "collapse adjacent runs and keep separated duplicates",
+    "args": [],
+    "stdinHex": "610a610a620a610a",
+    "stdoutHex": "610a620a610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "repeated blank lines",
+    "args": [],
+    "stdinHex": "0a0a",
+    "stdoutHex": "0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "normalize a final line without LF",
+    "args": [],
+    "stdinHex": "610a62",
+    "stdoutHex": "610a620a",
+    "exitStatus": 0
+  },
+  {
+    "name": "deduplicate a final line without LF",
+    "args": [],
+    "stdinHex": "610a61",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  }
+]

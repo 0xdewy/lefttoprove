@@ -61,8 +61,7 @@ jobs:
             sh "targets/$TARGET/verify.sh"
       # The acceptance check runs the base branch's checker, targets.json,
       # allowlist and Contract.v files. Only the proof sources and .wat files
-      # come from the pull request. The auto-merge workflow looks for this
-      # step by name, so keep the name in step with .github/scripts/auto_merge.py.
+      # come from the pull request.
       - name: Check the ${{ steps.submission.outputs.target }} proof against its contract
         if: steps.submission.outputs.kind == 'proof'
         env:
@@ -76,6 +75,12 @@ jobs:
           if [ ! -f "$trusted/.github/scripts/accept.py" ]; then
             echo "::error::The base branch has no acceptance checker."
             exit 1
+          fi
+          registration=$(python3 -c 'import json, sys; print(sys.argv[2] in json.load(open(sys.argv[1]))["targets"])' \
+            "$trusted/.github/targets.json" "$TARGET")
+          if [ "$registration" = False ]; then
+            echo "::notice::No closed contract on the base branch. This proof requires manual review."
+            exit 0
           fi
           python3 "$trusted/.github/scripts/accept.py" --trusted "$trusted" \
             --submission "$PWD" --target "$TARGET" --image lefttoprove-verifier

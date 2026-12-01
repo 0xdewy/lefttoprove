@@ -2,7 +2,7 @@ From Stdlib Require Import List NArith ZArith Lia Strings.Byte Strings.String
   Relations.Relation_Operators.
 From mathcomp Require ssrbool ssrnat seq.
 From Wasm Require Import datatypes operations binary_format_parser opsem.
-From WcProof Require Import ArtifactBytes.
+From RootIO Require Import ArtifactBytes.
 From Specs Require Import WcContract.
 
 Import ListNotations.

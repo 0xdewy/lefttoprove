@@ -57,9 +57,9 @@ embed() {
     embed uniq.wasm uniq_bytes
 } > proof/ArtifactBytes.v
 
-set -- -R "$theories" Wasm -Q spec Specs -Q proof UniqProof
+set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
 rocq compile -q "$@" spec/UniqContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
 rocq compile -q "$@" proof/Uniq.v
-"$here/../../verify" -silent "$@" UniqProof.Uniq
+"$here/../../verify" -silent "$@" RootIO.Uniq
 printf '%s\n' 'uniq proof checked.'

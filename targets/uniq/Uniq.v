@@ -2,7 +2,7 @@ From Stdlib Require Import List NArith ZArith Lia Bool Strings.Byte Strings.Stri
   Relations.Relation_Operators.
 From mathcomp Require ssrbool ssrnat seq.
 From Wasm Require Import datatypes operations memory binary_format_parser opsem.
-From UniqProof Require Import ArtifactBytes.
+From RootIO Require Import ArtifactBytes.
 From Specs Require Import UniqContract.
 
 Import ListNotations.
@@ -33,14 +33,23 @@ Definition read_type := Tf [] [i32_type].
 Definition write_type := Tf [i32_type] [i32_type].
 Definition read_code := Build_module_func 0%N [] [BI_call 0%N].
 Definition write_code := Build_module_func 1%N [] [BI_local_get 0%N; BI_call 1%N].
+Definition arg_byte_type := Tf [i32_type; i32_type] [i32_type].
+Definition count_args_code := Build_module_func 0%N [] [BI_call 2%N].
+Definition arg_byte_code :=
+  Build_module_func 2%N [] [BI_local_get 0%N; BI_local_get 1%N; BI_call 3%N].
 
 Definition root_module :=
-  Build_module [read_type; write_type] [read_code; write_code]
+  Build_module [read_type; write_type; arg_byte_type]
+    [read_code; write_code; count_args_code; arg_byte_code]
     [] [] [] [] [] None
     [Build_module_import (byte_name "root_host") (byte_name "read_byte") (MID_func 0%N);
-     Build_module_import (byte_name "root_host") (byte_name "write_byte") (MID_func 1%N)]
-    [Build_module_export (byte_name "read_byte") (MED_func 2%N);
-     Build_module_export (byte_name "write_byte") (MED_func 3%N)].
+     Build_module_import (byte_name "root_host") (byte_name "write_byte") (MID_func 1%N);
+     Build_module_import (byte_name "root_host") (byte_name "arg_count") (MID_func 0%N);
+     Build_module_import (byte_name "root_host") (byte_name "arg_byte") (MID_func 2%N)]
+    [Build_module_export (byte_name "read_byte") (MED_func 4%N);
+     Build_module_export (byte_name "write_byte") (MED_func 5%N);
+     Build_module_export (byte_name "arg_count") (MED_func 6%N);
+     Build_module_export (byte_name "arg_byte") (MED_func 7%N)].
 
 (* targets/uniq/uniq.wat. Functions: 0 read, 1 write, 2 fail (imports),
    3 emit, 4 flush, 5 end_line, 6 uniq. *)
@@ -771,8 +780,8 @@ Proof.
   destruct root_read_export as [ir [Hir Hlr]].
   destruct root_write_export as [iw [Hiw Hlw]].
   simpl in Hir, Hiw.
-  destruct Hir as [Hir | [Hir | []]]; injection Hir; intros; subst ir; try discriminate.
-  destruct Hiw as [Hiw | [Hiw | []]]; injection Hiw; intros; subst iw; try discriminate.
+  destruct Hir as [Hir | [Hir | [Hir | [Hir | []]]]]; injection Hir; intros; subst ir; try discriminate.
+  destruct Hiw as [Hiw | [Hiw | [Hiw | [Hiw | []]]]]; injection Hiw; intros; subst iw; try discriminate.
   rewrite Hfuncs in Hlr, Hlw |- *.
   destruct (forall2_left _ _ _ 0 _ Himports eq_refl) as [a0 [Ha0 [_ Hres0]]].
   destruct (forall2_left _ _ _ 1 _ Himports eq_refl) as [a1 [Ha1 [_ Hres1]]].
@@ -781,10 +790,10 @@ Proof.
   rewrite (proj2 (Hres1 eq_refl) eq_refl) in Ha1.
   split; [apply (lookup_import _ _ 0); exact Ha0 |].
   split; [apply (lookup_import _ _ 1); exact Ha1 |].
-  change 2%N with (N.of_nat (2 + 0)) in Hlr.
-  change 3%N with (N.of_nat (2 + 1)) in Hlw.
-  apply (lookup_own _ _ 2 0) in Hlr; [| exact (eq_sym Hlen)].
-  apply (lookup_own _ _ 2 1) in Hlw; [| exact (eq_sym Hlen)].
+  change 4%N with (N.of_nat (4 + 0)) in Hlr.
+  change 5%N with (N.of_nat (4 + 1)) in Hlw.
+  apply (lookup_own _ _ 4 0) in Hlr; [| exact (eq_sym Hlen)].
+  apply (lookup_own _ _ 4 1) in Hlw; [| exact (eq_sym Hlen)].
   destruct (forall2_right _ _ _ 0 _ Hown Hlr) as [func [Hfunc [type [Htype Hstore]]]].
   injection Hfunc as <-. injection Htype as <-.
   destruct (forall2_right _ _ _ 1 _ Hown Hlw) as [func' [Hfunc' [type' [Htype' Hstore']]]].
@@ -1613,16 +1622,21 @@ Section Store.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
 
 Definition root_inst0 :=
-  Build_moduleinst [read_type; write_type] [0%N; 1%N; 2%N; 3%N] [] [] [] [] [] [].
+  Build_moduleinst [read_type; write_type; arg_byte_type]
+    [0%N; 1%N; 2%N; 3%N; 4%N; 5%N; 6%N; 7%N] [] [] [] [] [] [].
 Definition uniq_inst0 :=
-  Build_moduleinst (mod_types uniq_module) [2%N; 3%N; 0%N; 4%N; 5%N; 6%N; 7%N]
+  Build_moduleinst (mod_types uniq_module) [4%N; 5%N; 0%N; 8%N; 9%N; 10%N; 11%N]
     [] [0%N] [] [] [] [].
 Definition store0 : store_record :=
   Build_store_record
     [FC_func_native read_type root_inst0 read_code;
      FC_func_native write_type root_inst0 write_code;
+     FC_func_native read_type root_inst0 count_args_code;
+     FC_func_native arg_byte_type root_inst0 arg_byte_code;
      FC_func_native read_type root_inst0 read_code;
      FC_func_native write_type root_inst0 write_code;
+     FC_func_native read_type root_inst0 count_args_code;
+     FC_func_native arg_byte_type root_inst0 arg_byte_code;
      FC_func_native one_type uniq_inst0 emit_code;
      FC_func_native one_type uniq_inst0 flush_code;
      FC_func_native two_type uniq_inst0 end_line_code;
@@ -1631,17 +1645,17 @@ Definition store0 : store_record :=
 
 Lemma artifacts_linkable : @linkable hfc memory root_module uniq_module.
 Proof.
-  exists store0, root_inst0, uniq_inst0, 0%N, 1%N, 2%N, 3%N, 7%N.
+  exists store0, root_inst0, uniq_inst0, 0%N, 1%N, 4%N, 5%N, 11%N.
   split; [| split; [| split; [| split]]].
   - split; [reflexivity |]. split.
-    + exists [0%N; 1%N], [2%N; 3%N]. split; [reflexivity |]. split.
-      * constructor; [| constructor; [| constructor]];
+    + exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
+      * constructor; [| constructor; [| constructor; [| constructor; [| constructor]]]];
           (split; [eexists; reflexivity |]); unfold root_imports; intros _;
           split; intros Hn; first [reflexivity | discriminate Hn].
       * repeat (constructor; [eexists; split; reflexivity |]). constructor.
     + constructor.
   - split; [reflexivity |]. split.
-    + exists [2%N; 3%N; 0%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
+    + exists [4%N; 5%N; 0%N], [8%N; 9%N; 10%N; 11%N]. split; [reflexivity |]. split.
       * constructor; [| constructor; [| constructor; [| constructor]]];
           (split; [eexists; reflexivity |]); unfold uniq_imports; intros Hm;
           try discriminate Hm; split; intros Hn; first [reflexivity | discriminate Hn].
@@ -1650,8 +1664,8 @@ Proof.
       eexists. split; [reflexivity |].
       unfold operations.mem_length. simpl. rewrite mem_make_length.
       vm_compute. discriminate.
-  - exists 2%N. split; [left; reflexivity | reflexivity].
-  - exists 3%N. split; [right; left; reflexivity | reflexivity].
+  - exists 4%N. split; [left; reflexivity | reflexivity].
+  - exists 5%N. split; [right; left; reflexivity | reflexivity].
   - exists 6%N. split; [left; reflexivity | reflexivity].
 Qed.
 

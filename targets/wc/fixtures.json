@@ -1,0 +1,16 @@
+[
+  {
+    "name": "two lines",
+    "args": ["-l", "-c"],
+    "stdinHex": "6f6e650a74776f0a",
+    "stdoutHex": "2020202020203220202020202020380a",
+    "exitStatus": 0
+  },
+  {
+    "name": "unterminated input",
+    "args": ["-l", "-c"],
+    "stdinHex": "610a62",
+    "stdoutHex": "2020202020203120202020202020330a",
+    "exitStatus": 0
+  }
+]
