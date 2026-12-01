@@ -58,12 +58,12 @@ embed() {
     embed head.wasm head_bytes
 } > proof/ArtifactBytes.v
 
-set -- -R "$theories" Wasm -Q spec Specs -Q proof root_io
+set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
 rocq compile -q "$@" spec/root_contract.v
 rocq compile -q "$@" spec/HeadContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
 rocq compile -q "$@" proof/Steps.v
 rocq compile -q "$@" proof/root.v
 rocq compile -q "$@" proof/Head.v
-"$here/../../verify" -silent "$@" root_io.Head
+"$here/../../verify" -silent "$@" RootIO.Head
 printf '%s\n' 'root I/O and head proofs checked.'

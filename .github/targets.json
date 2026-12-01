@@ -1,6 +1,6 @@
 {
   "wasm_tools": "1.252.0",
-  "namespace": "root_io",
+  "namespace": "RootIO",
   "targets": {
     "root": {
       "contracts": [

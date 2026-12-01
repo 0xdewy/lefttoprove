@@ -44,4 +44,4 @@ The replay uses WasmCert's experimental decoder and reports its upstream transit
 - `call_import` and `prefix_call`, for a `call` with values below it and code after it.
 - `local_get_step`, `local_set_step`, `relop_i32_step`, `binop_i32_step`, `br_if_true_step`, `br_if_false_step` and `drop_step`, for single instructions.
 
-A target that uses it copies `targets/root/Steps.v` into its replay directory and compiles it in the `root_io` namespace, as cat's `verify.sh` does.
+A target that uses it copies `targets/root/Steps.v` into its replay directory and compiles it in the `RootIO` namespace, as cat's `verify.sh` does.

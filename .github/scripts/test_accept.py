@@ -53,9 +53,9 @@ class OutputTests(unittest.TestCase):
         ]
         self.assertEqual(accept["checked_axioms"](safe), ["Stdlib.Logic.Classical_Prop.classic"])
         for unsafe in (
-            ["* Constants/Inductives relying on type-in-type:", "    root_io.root.bad"],
+            ["* Constants/Inductives relying on type-in-type:", "    RootIO.root.bad"],
             ["* Theory: Set is impredicative"],
-            ["* Inductives whose positivity is assumed:", "    root_io.root.Bad"],
+            ["* Inductives whose positivity is assumed:", "    RootIO.root.Bad"],
         ):
             with self.subTest(unsafe=unsafe), self.assertRaises(Rejected):
                 accept["checked_axioms"](unsafe)
@@ -68,13 +68,13 @@ class OutputTests(unittest.TestCase):
         )
 
     def test_local_axiom_cannot_hide_behind_an_allowlisted_short_name(self):
-        checked = ["Stdlib.Logic.Classical_Prop.classic", "root_io.Cheat.Classical_Prop.classic"]
-        with self.assertRaisesRegex(Rejected, "root_io.Cheat"):
+        checked = ["Stdlib.Logic.Classical_Prop.classic", "RootIO.Cheat.Classical_Prop.classic"]
+        with self.assertRaisesRegex(Rejected, "RootIO.Cheat"):
             accept["check_assumptions"](["Classical_Prop.classic"], checked, ALLOWLIST)
 
     def test_unknown_or_unresolved_axioms_are_rejected(self):
         with self.assertRaisesRegex(Rejected, "not in"):
-            accept["check_assumptions"](["cheat"], ["root_io.root.cheat"], ALLOWLIST)
+            accept["check_assumptions"](["cheat"], ["RootIO.root.cheat"], ALLOWLIST)
         with self.assertRaisesRegex(Rejected, "resolve"):
             accept["check_assumptions"](["cheat"], [], ALLOWLIST)
 
@@ -88,7 +88,7 @@ class GenerationTests(unittest.TestCase):
         text = accept["accept_file"](self.config, self.cat)
         self.assertIn(
             "constr_eq found (Specs.CatContract.accepted "
-            "root_io.ArtifactBytes.root_bytes root_io.ArtifactBytes.cat_bytes)", text)
+            "RootIO.ArtifactBytes.root_bytes RootIO.ArtifactBytes.cat_bytes)", text)
         self.assertIn("Print Assumptions accepted_proof.", text)
 
     def test_submission_output_goes_to_stderr(self):
@@ -121,7 +121,7 @@ class GenerationTests(unittest.TestCase):
 
 
 ROOT_HEADER = """From Stdlib Require Import List.
-From root_io Require Import ArtifactBytes.
+From RootIO Require Import ArtifactBytes.
 From Specs Require Import root_contract.
 """
 
@@ -134,7 +134,7 @@ Proof. eexists. vm_compute. reflexivity. Qed.
     },
     "axiom in a separate file": {
         "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : root_contract.accepted root_bytes.\n",
-        "targets/root/root.v": ROOT_HEADER + """From root_io Require Import Cheat.
+        "targets/root/root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
 Theorem artifact_accepted : root_contract.accepted root_bytes.
 Proof. exact cheat. Qed.
 """,
@@ -144,7 +144,7 @@ Proof. exact cheat. Qed.
 Axiom classic : root_contract.accepted root_bytes.
 End Classical_Prop.
 """,
-        "targets/root/root.v": ROOT_HEADER + """From root_io Require Import Cheat.
+        "targets/root/root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
 Theorem artifact_accepted : root_contract.accepted root_bytes.
 Proof. exact Classical_Prop.classic. Qed.
 """,

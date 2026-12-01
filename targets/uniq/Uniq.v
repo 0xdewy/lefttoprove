@@ -2,8 +2,8 @@ From Stdlib Require Import List NArith ZArith Lia Bool Strings.Byte Strings.Stri
   Relations.Relation_Operators.
 From mathcomp Require ssrbool ssrnat seq.
 From Wasm Require Import datatypes operations memory binary_format_parser opsem.
-From root_io Require Import ArtifactBytes.
-From root_io Require root.
+From RootIO Require Import ArtifactBytes.
+From RootIO Require root.
 From Specs Require root_contract.
 From Specs Require Import UniqContract.
 

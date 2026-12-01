@@ -1,7 +1,7 @@
 From Stdlib Require Import List NArith ZArith Lia Strings.Byte Strings.String
   Relations.Relation_Operators.
 From Wasm Require Import binary_format_parser opsem.
-From root_io Require Import ArtifactBytes Steps root.
+From RootIO Require Import ArtifactBytes Steps root.
 From Specs Require Import root_contract CatContract.
 
 Import ListNotations root_contract.
