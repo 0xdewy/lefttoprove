@@ -27,6 +27,14 @@ WASMCERT=/path/to/WasmCert-Rocq ./targets/root/verify.sh
 WASMCERT=/path/to/WasmCert-Rocq ./targets/cat/verify.sh
 ```
 
+To pick a target and replay it exactly as the pull request check does, use `./ltp`:
+
+```sh
+./ltp next
+./ltp check cat              # in the published checker image, needs Docker
+./ltp check cat --native     # with your local Rocq and $WASMCERT
+```
+
 See the [milestone documentation](targets/root/README.md) for the pinned WasmCert build and the proof boundary. The repository also has generic wrappers for individual Wasm artifacts and compiled Rocq libraries:
 
 ```sh
@@ -38,7 +46,7 @@ rocq compile -Q proof Example proof/Execution.v
 ./verify -Q proof Example Example.Execution
 ```
 
-`./verify` checks compiled Rocq libraries. Each target's `verify.sh` should reproduce the artifact when applicable, compile its proof sources, and check the resulting libraries from a clean checkout. See [Contributing](CONTRIBUTING.md) for the proof and replay requirements.
+`./verify` checks compiled Rocq libraries. Each target's `verify.sh` should reproduce the artifact when applicable, compile its proof sources, and check the resulting libraries from a clean checkout. See [Contributing](CONTRIBUTING.md) for the proof and replay requirements, and for how claims and leases work.
 
 ## Mechanical acceptance
 
