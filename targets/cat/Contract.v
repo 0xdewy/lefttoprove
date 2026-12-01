@@ -1,11 +1,11 @@
 From Stdlib Require Import List NArith ZArith Strings.Byte Strings.String.
 From Wasm Require Import datatypes operations opsem binary_format_parser.
-From Specs Require Import RootContract.
-Import ListNotations RootContract.
+From Specs Require Import root_contract.
+Import ListNotations root_contract.
 
 (* Milestone 1: stdin-only byte copy through the root byte I/O interface,
    one byte per call. This file is the whole statement a proof is accepted
-   against. Every name it mentions is defined here or in RootContract, so a
+   against. Every name it mentions is defined here or in root_contract, so a
    submission supplies only the artifact bytes and a proof of `accepted`. *)
 
 Inductive copy_outcome :=

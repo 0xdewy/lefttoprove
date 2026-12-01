@@ -30,8 +30,8 @@ case $# in
 esac
 # head reuses the root layer, its step lemmas and its proof without changing them.
 mkdir "$work/proof" "$work/spec"
-cp "$root/Steps.v" "$root/Root.v" "$here/Head.v" "$work/proof/"
-cp "$root/Contract.v" "$work/spec/RootContract.v"
+cp "$root/Steps.v" "$root/root.v" "$here/Head.v" "$work/proof/"
+cp "$root/Contract.v" "$work/spec/root_contract.v"
 cp "$here/Contract.v" "$work/spec/HeadContract.v"
 cd "$work"
 
@@ -54,16 +54,16 @@ embed() {
 
 {
     printf '%s\n' 'From Stdlib Require Import List Strings.Byte.' 'Import ListNotations.'
-    embed root.wasm artifact_bytes
+    embed root.wasm root_bytes
     embed head.wasm head_bytes
 } > proof/ArtifactBytes.v
 
-set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
-rocq compile -q "$@" spec/RootContract.v
+set -- -R "$theories" Wasm -Q spec Specs -Q proof root_io
+rocq compile -q "$@" spec/root_contract.v
 rocq compile -q "$@" spec/HeadContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
 rocq compile -q "$@" proof/Steps.v
-rocq compile -q "$@" proof/Root.v
+rocq compile -q "$@" proof/root.v
 rocq compile -q "$@" proof/Head.v
-"$here/../../verify" -silent "$@" RootIO.Head
-printf '%s\n' 'Root I/O and head proofs checked.'
+"$here/../../verify" -silent "$@" root_io.Head
+printf '%s\n' 'root I/O and head proofs checked.'

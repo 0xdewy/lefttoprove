@@ -1,4 +1,4 @@
-# Root byte I/O and arguments
+# root byte I/O and arguments
 
 This is the first slice of the [root brief](SPEC.md). It defines four operations in a separate core Wasm module so future utilities can reuse the same imports.
 
@@ -31,7 +31,7 @@ The script assembles and embeds `root.wasm`, compiles the contract and proof, pr
 
 ## What the proof covers
 
-`artifact_accepted` in [Root.v](Root.v) proves `RootContract.accepted` for the assembled module. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-byte-io-and-argument-forwarding). The proof checks that WasmCert decodes the complete module to the expected imports, exports, signatures and bodies. From the closed linking definition it derives the instance's function space and stored bodies, then builds a finite execution of each export around the adapter call. It also gives a store that links the module, for the non-vacuity conjunct. Commands reuse that store: `witness_store_with` puts their own functions after root's first eight addresses, and `linked_weaken` drops the import bindings a command's statement doesn't pin.
+`artifact_accepted` in [root.v](root.v) proves `root_contract.accepted` for the assembled module. The statement and what it pins are in the [SPEC](SPEC.md#first-milestone-byte-io-and-argument-forwarding). The proof checks that WasmCert decodes the complete module to the expected imports, exports, signatures and bodies. From the closed linking definition it derives the instance's function space and stored bodies, then builds a finite execution of each export around the adapter call. It also gives a store that links the module, for the non-vacuity conjunct. Commands reuse that store: `witness_store_with` puts their own functions after root's first eight addresses, and `linked_weaken` drops the import bindings a command's statement doesn't pin.
 
 The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
 
@@ -44,4 +44,4 @@ The replay uses WasmCert's experimental decoder and reports its upstream transit
 - `call_import` and `prefix_call`, for a `call` with values below it and code after it.
 - `local_get_step`, `local_set_step`, `relop_i32_step`, `binop_i32_step`, `br_if_true_step`, `br_if_false_step` and `drop_step`, for single instructions.
 
-A target that uses it copies `targets/root/Steps.v` into its replay directory and compiles it in the `RootIO` namespace, as cat's `verify.sh` does.
+A target that uses it copies `targets/root/Steps.v` into its replay directory and compiles it in the `root_io` namespace, as cat's `verify.sh` does.

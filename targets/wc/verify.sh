@@ -28,10 +28,11 @@ case $# in
         exit 2
         ;;
 esac
-# wc reuses root.wat without changing it. Wc.v is self-contained.
+# Compile the shared root proof against the same embedded root bytes.
 mkdir "$work/proof" "$work/spec"
-cp "$here/Wc.v" "$work/proof/"
+cp "$root/Steps.v" "$root/root.v" "$here/Wc.v" "$work/proof/"
 cp "$here/Contract.v" "$work/spec/WcContract.v"
+cp "$root/Contract.v" "$work/spec/root_contract.v"
 cd "$work"
 
 embed() {
@@ -57,9 +58,12 @@ embed() {
     embed wc.wasm wc_bytes
 } > proof/ArtifactBytes.v
 
-set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
+set -- -R "$theories" Wasm -Q spec Specs -Q proof root_io
+rocq compile -q "$@" spec/root_contract.v
 rocq compile -q "$@" spec/WcContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
+rocq compile -q "$@" proof/Steps.v
+rocq compile -q "$@" proof/root.v
 rocq compile -q "$@" proof/Wc.v
-"$here/../../verify" -silent "$@" RootIO.Wc
+"$here/../../verify" -silent "$@" root_io.Wc
 printf '%s\n' 'wc counting proof checked.'

@@ -118,7 +118,7 @@ Definition invocation (address : funcaddr) (args : list value) :=
 Definition word (z : Z) : value := VAL_num (VAL_int32 (Wasm_int.Int32.repr z)).
 Definition byte_value (b : Byte.byte) : value := word (Z.of_N (Byte.to_N b)).
 
-(* root's read_byte result encoding, as in RootContract. *)
+(* root's read_byte result encoding, as in root_contract. *)
 Definition next_read (input : list Byte.byte) : Z :=
   match input with
   | [] => -1

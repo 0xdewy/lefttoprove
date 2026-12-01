@@ -2,10 +2,10 @@ From Stdlib Require Import List NArith ZArith Lia Bool Strings.Byte Strings.Stri
   Relations.Relation_Operators.
 From mathcomp Require ssrbool ssrnat seq.
 From Wasm Require Import datatypes operations binary_format_parser opsem.
-From RootIO Require Import ArtifactBytes Steps Root.
-From Specs Require Import RootContract HeadContract.
+From root_io Require Import ArtifactBytes Steps root.
+From Specs Require Import root_contract HeadContract.
 
-Import ListNotations RootContract.
+Import ListNotations root_contract.
 Local Open Scope list_scope.
 
 Module I32 := Wasm_int.Int32.
@@ -729,7 +729,7 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
-(* root's witness store from Root.v, extended with head's functions at 8
+(* root's witness store from root.v, extended with head's functions at 8
    to 11 and a stand-in for root_host.fail at 12. *)
 Definition witness_head_inst :=
   Build_moduleinst [read_type; write_type; arg_byte_type; start_type]
@@ -1351,7 +1351,7 @@ Proof.
   - intro Husage. eapply head_usage; eassumption.
 Qed.
 
-Theorem artifact_accepted : HeadContract.accepted artifact_bytes head_bytes.
+Theorem artifact_accepted : HeadContract.accepted root_bytes head_bytes.
 Proof.
   exists root_module, head_module.
   split; [exact root_decodes | split; [exact head_decodes |]].

@@ -28,10 +28,11 @@ case $# in
         exit 2
         ;;
 esac
-# uniq reuses root.wat without changing it. Uniq.v is self-contained.
+# Compile the shared root proof against the same embedded root bytes.
 mkdir "$work/proof" "$work/spec"
-cp "$here/Uniq.v" "$work/proof/"
+cp "$root/Steps.v" "$root/root.v" "$here/Uniq.v" "$work/proof/"
 cp "$here/Contract.v" "$work/spec/UniqContract.v"
+cp "$root/Contract.v" "$work/spec/root_contract.v"
 cd "$work"
 
 embed() {
@@ -57,9 +58,12 @@ embed() {
     embed uniq.wasm uniq_bytes
 } > proof/ArtifactBytes.v
 
-set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
+set -- -R "$theories" Wasm -Q spec Specs -Q proof root_io
+rocq compile -q "$@" spec/root_contract.v
 rocq compile -q "$@" spec/UniqContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
+rocq compile -q "$@" proof/Steps.v
+rocq compile -q "$@" proof/root.v
 rocq compile -q "$@" proof/Uniq.v
-"$here/../../verify" -silent "$@" RootIO.Uniq
+"$here/../../verify" -silent "$@" root_io.Uniq
 printf '%s\n' 'uniq proof checked.'

@@ -35,7 +35,7 @@ Definition word (n : nat) : value := VAL_num (VAL_int32 (Wasm_int.Int32.repr (Z.
 Definition invocation (address : funcaddr) (args : list value) :=
   v_to_e_list args ++ [AI_invoke address].
 
-(* root's read_byte result encoding, as in RootContract. *)
+(* root's read_byte result encoding, as in root_contract. *)
 Definition next_read (input : list Byte.byte) : Z :=
   match input with
   | [] => -1

@@ -50,7 +50,7 @@ rocq compile -Q proof Example proof/Execution.v
 
 ## Mechanical acceptance
 
-A target with a closed contract has one statement in its `Contract.v`, such as `RootContract.accepted artifact_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
+A target with a closed contract has one statement in its `Contract.v`, such as `root_contract.accepted root_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
 
 For a proof pull request, CI runs `verify.sh`. For a registered target it also runs the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist and every `Contract.v`. It takes only the proof sources and `.wat` files from the pull request. It:
 

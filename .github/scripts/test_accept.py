@@ -53,9 +53,9 @@ class OutputTests(unittest.TestCase):
         ]
         self.assertEqual(accept["checked_axioms"](safe), ["Stdlib.Logic.Classical_Prop.classic"])
         for unsafe in (
-            ["* Constants/Inductives relying on type-in-type:", "    RootIO.Root.bad"],
+            ["* Constants/Inductives relying on type-in-type:", "    root_io.root.bad"],
             ["* Theory: Set is impredicative"],
-            ["* Inductives whose positivity is assumed:", "    RootIO.Root.Bad"],
+            ["* Inductives whose positivity is assumed:", "    root_io.root.Bad"],
         ):
             with self.subTest(unsafe=unsafe), self.assertRaises(Rejected):
                 accept["checked_axioms"](unsafe)
@@ -68,13 +68,13 @@ class OutputTests(unittest.TestCase):
         )
 
     def test_local_axiom_cannot_hide_behind_an_allowlisted_short_name(self):
-        checked = ["Stdlib.Logic.Classical_Prop.classic", "RootIO.Cheat.Classical_Prop.classic"]
-        with self.assertRaisesRegex(Rejected, "RootIO.Cheat"):
+        checked = ["Stdlib.Logic.Classical_Prop.classic", "root_io.Cheat.Classical_Prop.classic"]
+        with self.assertRaisesRegex(Rejected, "root_io.Cheat"):
             accept["check_assumptions"](["Classical_Prop.classic"], checked, ALLOWLIST)
 
     def test_unknown_or_unresolved_axioms_are_rejected(self):
         with self.assertRaisesRegex(Rejected, "not in"):
-            accept["check_assumptions"](["cheat"], ["RootIO.Root.cheat"], ALLOWLIST)
+            accept["check_assumptions"](["cheat"], ["root_io.root.cheat"], ALLOWLIST)
         with self.assertRaisesRegex(Rejected, "resolve"):
             accept["check_assumptions"](["cheat"], [], ALLOWLIST)
 
@@ -88,7 +88,7 @@ class GenerationTests(unittest.TestCase):
         text = accept["accept_file"](self.config, self.cat)
         self.assertIn(
             "constr_eq found (Specs.CatContract.accepted "
-            "RootIO.ArtifactBytes.artifact_bytes RootIO.ArtifactBytes.cat_bytes)", text)
+            "root_io.ArtifactBytes.root_bytes root_io.ArtifactBytes.cat_bytes)", text)
         self.assertIn("Print Assumptions accepted_proof.", text)
 
     def test_submission_output_goes_to_stderr(self):
@@ -102,11 +102,11 @@ class GenerationTests(unittest.TestCase):
             root = Path(directory)
             folder = root / "targets" / "root"
             folder.mkdir(parents=True)
-            for name in ("Contract.v", "ArtifactBytes.v", "Root.v", "Steps.v", "notes.md"):
+            for name in ("Contract.v", "ArtifactBytes.v", "root.v", "Steps.v", "notes.md"):
                 (folder / name).write_text("")
             target = {"sources": ["targets/root"]}
-            self.assertEqual(sorted(accept["proof_sources"](root, target)), ["Root.v", "Steps.v"])
-            (folder / "Link.v").symlink_to(folder / "Root.v")
+            self.assertEqual(sorted(accept["proof_sources"](root, target)), ["Steps.v", "root.v"])
+            (folder / "Link.v").symlink_to(folder / "root.v")
             with self.assertRaisesRegex(Rejected, "regular file"):
                 accept["proof_sources"](root, target)
 
@@ -115,42 +115,42 @@ class GenerationTests(unittest.TestCase):
             root = Path(directory)
             for folder in ("a", "b"):
                 (root / folder).mkdir()
-                (root / folder / "Root.v").write_text("")
+                (root / folder / "root.v").write_text("")
             with self.assertRaisesRegex(Rejected, "another source folder"):
                 accept["proof_sources"](root, {"sources": ["a", "b"]})
 
 
 ROOT_HEADER = """From Stdlib Require Import List.
-From RootIO Require Import ArtifactBytes.
-From Specs Require Import RootContract.
+From root_io Require Import ArtifactBytes.
+From Specs Require Import root_contract.
 """
 
 CHEATS = {
     "weaker type": {
-        "targets/root/Root.v": ROOT_HEADER + """From Wasm Require Import binary_format_parser.
-Theorem artifact_accepted : exists m, run_parse_module artifact_bytes = Some m.
+        "targets/root/root.v": ROOT_HEADER + """From Wasm Require Import binary_format_parser.
+Theorem artifact_accepted : exists m, run_parse_module root_bytes = Some m.
 Proof. eexists. vm_compute. reflexivity. Qed.
 """,
     },
     "axiom in a separate file": {
-        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : RootContract.accepted artifact_bytes.\n",
-        "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : root_contract.accepted root_bytes.\n",
+        "targets/root/root.v": ROOT_HEADER + """From root_io Require Import Cheat.
+Theorem artifact_accepted : root_contract.accepted root_bytes.
 Proof. exact cheat. Qed.
 """,
     },
     "axiom named like an allowlisted one": {
         "targets/root/Cheat.v": ROOT_HEADER + """Module Classical_Prop.
-Axiom classic : RootContract.accepted artifact_bytes.
+Axiom classic : root_contract.accepted root_bytes.
 End Classical_Prop.
 """,
-        "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+        "targets/root/root.v": ROOT_HEADER + """From root_io Require Import Cheat.
+Theorem artifact_accepted : root_contract.accepted root_bytes.
 Proof. exact Classical_Prop.classic. Qed.
 """,
     },
     "admitted proof": {
-        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+        "targets/root/root.v": ROOT_HEADER + """Theorem artifact_accepted : root_contract.accepted root_bytes.
 Proof. Admitted.
 """,
     },
@@ -158,7 +158,7 @@ Proof. Admitted.
         "targets/root/Contract.v": """From Stdlib Require Import List Strings.Byte.
 Definition accepted (root_bytes : list Byte.byte) : Prop := True.
 """,
-        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted artifact_bytes.
+        "targets/root/root.v": ROOT_HEADER + """Theorem artifact_accepted : root_contract.accepted root_bytes.
 Proof. exact I. Qed.
 """,
     },

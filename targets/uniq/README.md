@@ -28,7 +28,7 @@ uniq keeps one line in its memory, starting at address 0. As each byte arrives, 
 
 ## What the proof covers
 
-`artifact_accepted` in [Uniq.v](Uniq.v) proves `UniqContract.accepted root_bytes uniq_bytes` from [Contract.v](Contract.v). Both binaries decode to the modules written out in `Uniq.v`. A concrete store shows the two modules link as the contract requires. For every stdin whose lines are shorter than 2^20 bytes, the exported `uniq` function runs to completion, consumes all of stdin, and writes exactly `uniq_output stdin` through `root.write_byte`.
+`artifact_accepted` in [Uniq.v](Uniq.v) proves `UniqContract.accepted root_bytes uniq_bytes` from [Contract.v](Contract.v). The binaries decode to the modules described in root’s proof and `Uniq.v`. A concrete store shows the two modules link as the contract requires. For every stdin whose lines are shorter than 2^20 bytes, the exported `uniq` function runs to completion, consumes all of stdin, and writes exactly `uniq_output stdin` through `root.write_byte`.
 
 The loop invariant says the buffer holds the current line, and past it the rest of the previous line, and that the flag is `prefixb` of the two. Reads and writes go through root to the host adapters, as the contract's host model allows. Stores into uniq's memory keep the host ready, and adapter calls leave that memory alone. Read and write errors, and `_start`, are checked by the fixtures, not by the theorem.
 
