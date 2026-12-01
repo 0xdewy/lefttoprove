@@ -48,18 +48,9 @@ class ScopeTests(unittest.TestCase):
     def test_only_scope_files_are_allowed(self):
         validate_scope(self.target, [self.spec, str(self.target / "Contract.v"), str(self.target / "fixtures.json"),
                                      str(self.target / "milestones.json")])
-        for name in ("cat.wat", "cat.wasm", "verify.sh"):
+        for name in ("Proof.v", "cat.wat", "cat.wasm", "verify.sh"):
             with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "only change"):
                 validate_scope(self.target, [self.spec, str(self.target / name)])
-
-    def test_proofs_change_only_with_the_contract(self):
-        proof = str(self.target / "Cat.v")
-        with self.assertRaisesRegex(SystemExit, "only together with"):
-            validate_scope(self.target, [self.spec, proof])
-        validate_scope(self.target, [self.spec, str(self.target / "Contract.v"), proof])
-        with self.assertRaisesRegex(SystemExit, "only change"):
-            validate_scope(self.target, [self.spec, str(self.target / "Contract.v"), proof,
-                                         str(self.target / "cat.wat")])
 
     def test_spec_change_is_required(self):
         with self.assertRaisesRegex(SystemExit, "must change"):

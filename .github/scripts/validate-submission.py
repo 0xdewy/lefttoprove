@@ -31,25 +31,11 @@ def validate_scope(folder, changes):
     spec = str(folder / "SPEC.md")
     if spec not in changes:
         sys.exit(f"A scope submission must change {spec}.")
-    contract = str(folder / "Contract.v")
-    allowed = {spec, contract, str(folder / "fixtures.json"), str(folder / "milestones.json")}
-    # A contract change can rename or restate a milestone the target already
-    # proves. The same submission may then update the target's Rocq proofs so
-    # those milestones stay proved, which Recheck proofs replays. It can't
-    # change the artifact, so it can't prove anything new about it.
-    proofs = {path for path in changes if path.endswith(".v") and path != contract}
-    if proofs and contract not in changes:
-        sys.exit(f"A scope submission may change Rocq proofs in {folder} only together with {contract}.")
+    allowed = {spec, str(folder / "Contract.v"), str(folder / "fixtures.json"), str(folder / "milestones.json")}
     for path in changes:
-        if path not in allowed and path not in proofs:
+        if path not in allowed:
             sys.exit("A scope submission may only change SPEC.md, Contract.v, fixtures.json, "
-                     f"milestones.json, and, with Contract.v, Rocq proofs in {folder}: {path}")
-    for path in proofs:
-        source = Path(path)
-        if source.is_file():
-            found = first_unproven_token(source.read_text())
-            if found:
-                sys.exit(f"{source} uses {found}. Proofs must be complete and add no axioms.")
+                     f"and milestones.json in {folder}: {path}")
     validate_milestone_statements(folder)
 
 
