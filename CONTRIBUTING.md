@@ -49,11 +49,9 @@ For a target listed in [.github/targets.json](.github/targets.json), acceptance 
 
 A proof for a target without a closed contract needs review. A reviewer checks the statement, artifact binding, replay, and assumptions before acceptance. Maintainers can use the `proof-in-review` label while reviewing, and apply `proof-accepted` when merging an accepted milestone proof. Scope submissions, and changes to `.github`, always need a maintainer. The [review queue](https://lefttoprove.com/review/) reflects these GitHub states.
 
-## Acceptance and credit
+## Milestone acceptance
 
-Accept each milestone after its exact artifact and theorem have been checked. Record the first acceptance in [.github/milestone-credits.json](.github/milestone-credits.json) in a maintainer PR, using the milestone ID, contribution PR number, full revision containing the checked proof, acceptance date, and the GitHub handles of the contributors. Include the agreed seed award or shares as integer amounts. Publish an amount in the task scope before offering a funded milestone. A milestone with no published award can record proof credit with zero seeds. The initial entries preserve existing evidence and do not assign retrospective seed awards.
-
-Keep one credit record per milestone and retain it if the milestone is retired. New or replacement milestones have their own IDs and can earn their own published awards. Main's full replay checks that every credited milestone still registered as active has a proof. The `proof-accepted` PR label can mark a merged milestone proof in the review queue.
+Review and accept each milestone after checking its exact artifact and theorem. Record the milestone IDs in the contribution PR and acknowledge contributors with evidence links. The `proof-accepted` label marks a reviewed milestone PR in the queue. The platform obtains current proof progress from successful replays on `main`. Seed distribution will be handled separately.
 
 ## What to submit
 

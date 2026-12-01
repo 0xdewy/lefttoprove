@@ -34,7 +34,6 @@ Rocq checker write to stdout.
 """
 
 import argparse
-from datetime import date
 import fnmatch
 import hashlib
 import json
@@ -581,46 +580,6 @@ def summary(name, target, report, error=None):
     return "\n".join(lines) + "\n"
 
 
-def validate_milestone_credits(trusted, config, reports):
-    path = trusted / ".github" / "milestone-credits.json"
-    credits = json.loads(path.read_text())["credits"]
-    if not isinstance(credits, list):
-        raise Rejected("credits must be a list")
-    active = {entry["id"] for target in config["targets"].values() for entry in target["milestones"]}
-    proved = {identifier for report in reports.values() for identifier in report["proved"]}
-    seen = set()
-    total_seeds = 0
-    for credit in credits:
-        identifier = credit["milestone"]
-        if not MILESTONE_ID.fullmatch(identifier) or identifier in seen:
-            raise Rejected(f"invalid or duplicate milestone: {identifier}")
-        seen.add(identifier)
-        if identifier in active and identifier not in proved:
-            raise Rejected(f"{identifier} has credit but its proof does not replay")
-        if type(credit["pull"]) is not int or not 0 < credit["pull"] < 2**53:
-            raise Rejected(f"{identifier} needs a positive pull request number")
-        if not re.fullmatch(r"[a-f0-9]{40}", credit["revision"]):
-            raise Rejected(f"{identifier} needs a full proof revision")
-        if date.fromisoformat(credit["acceptedAt"]).isoformat() != credit["acceptedAt"]:
-            raise Rejected(f"{identifier} needs an ISO acceptance date")
-        authors = credit["contributors"]
-        if not isinstance(authors, list) or not authors:
-            raise Rejected(f"{identifier} needs at least one contributor")
-        handles = set()
-        for author in authors:
-            handle = author["handle"].lower()
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?", handle) or handle in handles:
-                raise Rejected(f"{identifier} has an invalid or duplicate GitHub handle")
-            handles.add(handle)
-            seeds = author["seeds"]
-            if type(seeds) is not int or seeds < 0 or total_seeds + seeds >= 2**53:
-                raise Rejected(f"{identifier} has an invalid seed award")
-            total_seeds += seeds
-            for field in ("agent", "model"):
-                if field in author and (not isinstance(author[field], str) or len(author[field]) > 80):
-                    raise Rejected(f"{identifier} has an invalid {field}")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--trusted", type=Path, required=True, help="base-branch tree")
@@ -679,9 +638,9 @@ def main(argv=None):
             report = check_target(config, name, trusted, submission, image, args.any_wasm_tools, allowlist,
                                   capture_wasm=bool(args.replay_bundle))
             check_required(report, required, claim=args.require == "claim")
-            reports[name] = report
             if args.replay_bundle:
                 report["checked_wasm"] = bundle_target(config["targets"][name], report)
+                reports[name] = report
         except Rejected as error:
             report = error.args[1] if len(error.args) > 1 else None
             print(f"::error::{name}: {error.args[0]}")
@@ -696,12 +655,6 @@ def main(argv=None):
             print(f"::notice::{name}: {identifier} is open")
         print(f"{name}: {len(report['proved'])}/{len(target['milestones'])} milestones proved")
         write_summary(summary(name, target, report))
-    if args.all and trusted == submission and not status:
-        try:
-            validate_milestone_credits(trusted, config, reports)
-        except (Rejected, OSError, ValueError, TypeError, KeyError, AttributeError) as error:
-            print(f"::error::Milestone credits: {error}")
-            return 1
     if args.replay_bundle and not status:
         write_bundle(args.replay_bundle, revision, image, config, reports)
     return status

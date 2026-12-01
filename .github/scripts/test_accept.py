@@ -417,26 +417,6 @@ class FakeToolchainTests(unittest.TestCase):
             accept["check_required"](report, required(target, "sample.second", ["sample.first"]))
 
 
-class MilestoneCreditTests(unittest.TestCase):
-    def test_credit_requires_an_active_proof_and_survives_retirement(self):
-        record = {"milestone": "sample.first", "pull": 1, "revision": "a" * 40,
-                  "acceptedAt": "2026-12-01", "contributors": [{"handle": "example", "seeds": 50}]}
-        validate = accept["validate_milestone_credits"]
-        config = {"targets": {"sample": {"milestones": [{"id": "sample.first"}]}}}
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / ".github").mkdir()
-            path = root / ".github" / "milestone-credits.json"
-            path.write_text(json.dumps({"credits": [record]}))
-            validate(root, config, {"sample": {"proved": ["sample.first"]}})
-            with self.assertRaisesRegex(Rejected, "proof does not replay"):
-                validate(root, config, {"sample": {"proved": []}})
-            validate(root, {"targets": {}}, {})
-            path.write_text(json.dumps({"credits": [record, record]}))
-            with self.assertRaisesRegex(Rejected, "duplicate milestone"):
-                validate(root, config, {"sample": {"proved": ["sample.first"]}})
-
-
 class MilestoneRegistryTests(unittest.TestCase):
     def registry(self, milestones):
         directory = tempfile.TemporaryDirectory()

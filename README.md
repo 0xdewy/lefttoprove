@@ -69,7 +69,7 @@ WASMCERT=/path/to/WasmCert-Rocq python3 .github/scripts/accept.py \
   --trusted . --submission . --target cat --any-wasm-tools
 ```
 
-A maintainer reviews and merges submissions after replay against current `main`. The [milestone credit ledger](.github/milestone-credits.json) records accepted milestone evidence, contributors, and seed awards. The platform shows checked milestones out of the current registered milestones. See [Contributing](CONTRIBUTING.md#acceptance-and-credit) for how to record credit.
+A maintainer reviews and merges submissions after replay against current `main`. Each checked milestone can be accepted independently. The platform shows checked milestones out of the current registered milestones. Seed distribution is a separate follow-up.
 
 ## Published proof replays
 
@@ -77,7 +77,7 @@ A maintainer reviews and merges submissions after replay against current `main`.
 uploads a `proof-replay-bundle` on `main` when every registered target passes. The
 bundle contains the exact `.wasm` files the checker used. Its
 `manifest.json` records the commit, checker image, contract statements,
-each milestone's status and assumptions, and artifact hashes. Every entry in `.github/targets.json`
+each milestone's status and assumptions, and artifact hashes. A successful main replay also publishes the proved IDs in a public `Milestone replay` check for the exact revision. Every entry in `.github/targets.json`
 is included automatically. See each target's `SPEC.md` for the scope of
 its registered contract.
 
