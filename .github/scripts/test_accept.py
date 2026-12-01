@@ -382,7 +382,9 @@ class MilestoneRegistryTests(unittest.TestCase):
         for name, target in config["targets"].items():
             with self.subTest(target=name):
                 self.assertTrue(all(entry["id"].startswith(name + ".") for entry in target["milestones"]))
-        self.assertEqual([entry["id"] for entry in config["targets"]["root"]["milestones"]], ["root.io"])
+        # Scope pull requests add milestones and can't edit these tests, so
+        # check only the milestone every root proof builds on.
+        self.assertEqual(config["targets"]["root"]["milestones"][0]["id"], "root.io")
 
     def test_bad_milestones_are_rejected(self):
         good = {"id": "root.io", "statement": "io", "theorem": "io_accepted", "requires": []}
