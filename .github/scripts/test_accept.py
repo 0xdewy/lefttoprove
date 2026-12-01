@@ -89,6 +89,7 @@ class BundleTests(unittest.TestCase):
             "proof": "Sample",
             "statement": "Specs.SampleContract.accepted",
             "contracts": [{"module": "SampleContract", "path": "targets/sample/Contract.v"}],
+            "scope": {"summary": "Checks a milestone.", "specification": "targets/sample/SPEC.md"},
             "artifacts": [{"name": "bytes", "wat": "targets/sample/sample.wat"}],
         }
         self.report = accept["parse_output"](
@@ -108,6 +109,7 @@ class BundleTests(unittest.TestCase):
             self.assertEqual(manifest["checker_image_id"], "image")
             entry = manifest["targets"]["sample"]
             self.assertEqual(entry["theorem"], "RootIO.Sample.artifact_accepted")
+            self.assertEqual(entry["scope"], self.target["scope"])
             artifact = entry["artifacts"][0]
             self.assertEqual(artifact["sha256"], self.digest)
             self.assertEqual((bundle / artifact["file"]).read_bytes(), self.wasm)
