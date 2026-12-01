@@ -382,7 +382,7 @@ Qed.
 
 End Execution.
 
-Theorem artifact_accepted : RootContract.accepted root_bytes.
+Theorem io_accepted : RootContract.io root_bytes.
 Proof.
   exists root_module. split; [exact root_decodes |].
   intros hfc memory runtime.
@@ -392,4 +392,4 @@ Proof.
   split; [apply root_arg_count_forwards | apply root_arg_byte_forwards].
 Qed.
 
-Print Assumptions artifact_accepted.
+Print Assumptions io_accepted.

@@ -31,10 +31,19 @@ def validate_scope(folder, changes):
     spec = str(folder / "SPEC.md")
     if spec not in changes:
         sys.exit(f"A scope submission must change {spec}.")
-    allowed = {spec, str(folder / "Contract.v"), str(folder / "fixtures.json")}
+    allowed = {spec, str(folder / "Contract.v"), str(folder / "fixtures.json"), str(folder / "milestones.json")}
     for path in changes:
         if path not in allowed:
-            sys.exit(f"A scope submission may only change SPEC.md, Contract.v, and fixtures.json in {folder}: {path}")
+            sys.exit("A scope submission may only change SPEC.md, Contract.v, fixtures.json, "
+                     f"and milestones.json in {folder}: {path}")
+
+
+def validate_proof_changes(folder, changes):
+    # The acceptance check reads these from the base branch, so a proof
+    # can't change what it's checked against.
+    for protected in ("Contract.v", "milestones.json"):
+        if str(folder / protected) in changes:
+            sys.exit(f"A proof submission must not change {folder}/{protected}. Use a scope submission.")
 
 
 def validate_maintenance(pull, target, changes):
@@ -50,7 +59,7 @@ def validate_maintenance(pull, target, changes):
         path.startswith(".github/")
         or path == "ltp"
         or path.startswith("targets/root/")
-        or (path.startswith("targets/") and Path(path).name in {"Contract.v", "verify.sh"})
+        or (path.startswith("targets/") and Path(path).name in {"Contract.v", "milestones.json", "verify.sh"})
         for path in changes
     ):
         sys.exit("Maintenance must touch a path covered by Recheck proofs.")
@@ -58,12 +67,14 @@ def validate_maintenance(pull, target, changes):
 
 def validate_obligation(body, target):
     # Optional. A draft with this line claims one milestone of the target
-    # rather than the whole target.
+    # rather than the whole target. A proof then only has to prove that
+    # milestone, and keep the milestones main already proves.
     lines = re.findall(r"^Obligation:[ \t]*([^\r\n]*)", body, re.MULTILINE)
     if len(lines) > 1:
         sys.exit("Include at most one Obligation: <target>.<milestone> line.")
     if lines and not re.fullmatch(re.escape(target) + r"(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+", lines[0].strip()):
         sys.exit(f"Obligation: must name a milestone of {target}, such as {target}.<milestone>.")
+    return lines[0].strip() if lines else ""
 
 
 def main():
@@ -78,7 +89,7 @@ def main():
         sys.exit("Include exactly one Contribution: proof, scope, or maintenance line.")
 
     target, kind = targets[0].strip(), kinds[0].strip()
-    validate_obligation(body, target)
+    obligation = validate_obligation(body, target)
     folder = Path("targets") / target
     changes = subprocess.check_output(
         ["git", "diff", "--no-renames", "--name-only", "-z", pull["base"]["sha"], "HEAD"],
@@ -104,15 +115,14 @@ def main():
             sys.exit("A proof submission must include Rocq and WAT or Wasm sources.")
         if not any(Path(path).suffix in {".v", ".wat", ".wasm"} for path in changes):
             sys.exit("A proof submission must change a Rocq, WAT, or Wasm file.")
-        if str(folder / "Contract.v") in changes:
-            sys.exit(f"A proof submission must not change {folder}/Contract.v. Use a scope submission.")
+        validate_proof_changes(folder, changes)
         for source in sorted(folder.rglob("*.v")):
             found = first_unproven_token(source.read_text())
             if found:
                 sys.exit(f"{source} uses {found}. Proofs must be complete and add no axioms.")
 
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        print(f"target={target}\nkind={kind}", file=output)
+        print(f"target={target}\nkind={kind}\nobligation={obligation}", file=output)
     print(f"Validated {kind} submission for {target}.")
 
 

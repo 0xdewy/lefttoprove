@@ -1,0 +1,12 @@
+{
+  "milestones": [
+    {
+      "id": "root.io",
+      "title": "Byte I/O and argument forwarding",
+      "summary": "read_byte, write_byte, arg_count and arg_byte forward to the host adapter and return its results unchanged.",
+      "statement": "io",
+      "theorem": "io_accepted",
+      "requires": []
+    }
+  ]
+}

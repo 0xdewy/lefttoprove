@@ -35,13 +35,15 @@ Cover empty input, embedded NUL bytes, one-byte chunks, an empty read before EOF
 
 ## First milestone: byte I/O and argument forwarding
 
-A submission is accepted when this theorem replays, with exactly this type:
+The `root.io` milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
-Theorem artifact_accepted : RootContract.accepted root_bytes.
+Theorem io_accepted : RootContract.io root_bytes.
 ```
 
-`root_bytes` is the submitted `root.wasm`, assembled from `root.wat`. `accepted` is closed: [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
+root's milestones are listed in [milestones.json](milestones.json). `RootContract.accepted` is their conjunction, so root is accepted once each one is proved.
+
+`root_bytes` is the submitted `root.wasm`, assembled from `root.wat`. `io` is closed: [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
 
 - **Decoding.** WasmCert decodes the artifact.
 - **Interface.** `root.wasm` exports `read_byte`, `write_byte`, `arg_count` and `arg_byte`. They return the encoded results of the byte I/O and argument interfaces: a byte from 0 through 255, `-1` at end of input or `-2` on failure for a read; 0 or 1 for a write; the number of arguments; and a byte from 0 through 255, or `-1` past the end of an argument or past the last argument, for `arg_byte`. `arg_count_result` and `arg_byte_result` in the contract define the argument encoding for commands to use.

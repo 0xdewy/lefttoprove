@@ -50,14 +50,17 @@ rocq compile -Q proof Example proof/Execution.v
 
 ## Mechanical acceptance
 
-A target with a closed contract has one statement in its `Contract.v`, such as `RootContract.accepted root_bytes`. A proof is accepted when `Theorem artifact_accepted` proves that statement about the bytes built from the submitted `.wat`. The targets and their statements are listed in [.github/targets.json](.github/targets.json).
+A target with a closed contract is split into milestones, listed in order in its `milestones.json`. Each milestone names a closed statement in the target's `Contract.v` and the theorem a proof gives for it, such as `io` and `io_accepted` for root. The target's headline statement, `accepted`, is the conjunction of its milestone statements in that order, and CI checks that it is. A target with one milestone can use `accepted` as that milestone's statement. The targets and their headline statements are listed in [.github/targets.json](.github/targets.json).
 
-For a proof pull request, CI runs `verify.sh`. For a registered target it also runs the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist and every `Contract.v`. It takes only the proof sources and `.wat` files from the pull request. It:
+A milestone is proved when its theorem proves its statement about the bytes built from the submitted `.wat`. A milestone whose theorem the proof doesn't define is open. The target is accepted once every milestone is proved. So a scope pull request can add a milestone, by defining its statement, adding it to `accepted` and registering it in `milestones.json`, without breaking `main`: the new milestone is open until a proof lands, and the proved ones keep being checked.
+
+For a proof pull request, CI runs `verify.sh`. For a registered target it also runs the acceptance check in [.github/scripts/accept.py](.github/scripts/accept.py). The check uses the base branch's copy of itself, `targets.json`, the allowlist, and every `Contract.v` and `milestones.json`. It takes only the proof sources and `.wat` files from the pull request. It:
 
 1. builds the artifacts with the pinned wasm-tools and writes their SHA-256 to the job summary,
-2. compiles the proof against the base `Contract.v`,
-3. requires `artifact_accepted` to have exactly the type `<Contract>.accepted <bytes>`, and
-4. requires every assumption, by its fully qualified name from the Rocq checker, to match [.github/assumptions-allowlist.txt](.github/assumptions-allowlist.txt).
+2. compiles the proof against the base `Contract.v`, and checks that `accepted` is the conjunction of the milestones,
+3. requires each milestone theorem the proof defines to have exactly the type `<Contract>.<statement> <bytes>`,
+4. requires every assumption, by its fully qualified name from the Rocq checker, to match [.github/assumptions-allowlist.txt](.github/assumptions-allowlist.txt), and
+5. requires the milestone named on the pull request's `Obligation:` line, or every milestone without one, and every milestone the base branch already proves.
 
 To run it locally with your own Rocq and wasm-tools:
 
@@ -74,7 +77,7 @@ A maintainer reviews and merges submissions. Before merging a registered proof, 
 uploads a `proof-replay-bundle` on `main` when every registered target passes. The
 bundle contains the exact `.wasm` files the checker used. Its
 `manifest.json` records the commit, checker image, contract statements,
-assumptions, and artifact hashes. Every entry in `.github/targets.json`
+each milestone's status and assumptions, and artifact hashes. Every entry in `.github/targets.json`
 is included automatically. See each target's `SPEC.md` for the scope of
 its registered contract.
 
