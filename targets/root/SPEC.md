@@ -1,6 +1,6 @@
 # root
 
-**Status:** Open. The [byte I/O milestone](README.md) has a checked core-Wasm proof for I/O and argument forwarding. The stdin-only [cat milestone](../cat/README.md) is built on it.
+**Status:** Open. The [byte I/O milestone](README.md) has a checked core-Wasm proof for I/O and argument forwarding. The [exit status milestone](#second-milestone-exit-status-rootexit) has a statement and fixtures and awaits a proof. The stdin-only [cat milestone](../cat/README.md) is built on the byte I/O milestone.
 
 **Target:** A small shared WASI 0.2 support library for WebAssembly commands.
 
@@ -61,9 +61,36 @@ What the statement leaves unconstrained, a proof can't rely on:
 
 The host hypothesis is stated for every calling frame. WasmCert's host calls don't read the caller's frame, so a real adapter call that runs from one frame runs from all of them.
 
+## Second milestone: exit status (root.exit)
+
+Commands report their status through root instead of importing the adapter's `fail` directly. The `root.exit` milestone is proved when this theorem replays, with exactly this type:
+
+```coq
+Theorem exit_accepted : RootContract.exit root_bytes.
+```
+
+`exit` is the second conjunct of root's headline `accepted`. Until a proof lands, the milestone is open: `io_accepted` keeps being checked, and every command proof replays unchanged, since commands use root's vocabulary rather than its headline. A proof submission keeps `io_accepted` and adds `exit_accepted` beside it. `exit` says:
+
+- **Decoding.** WasmCert decodes the artifact.
+- **Interface.** `root.wasm` also exports `exit(status: i32)`, with no result. It imports `root_host.exit`.
+- **Status encoding.** 0 is success and 1 is the generic failure (`exit_success`, `exit_failure`). `command_status` maps a command's failed flag to one of them. Commands may use other failure statuses, such as 2 for a usage error. `exit_status_in_range` is 0 through 125: Wasmtime rejects larger values for `proc_exit`, and WASI 0.2's `wasi:cli/exit` carries only success or failure. root forwards every `i32` status. Keeping it in range is the command's obligation.
+- **Linking.** For any instance whose function space is its imports followed by its own decoded functions, with `root_host.exit` bound to the adapter's function. The other imports are arbitrary, so `exit` can't depend on them.
+- **Host.** For any adapter call that, from any frame, takes the status and runs between two host states and stores, and either returns with no values or traps (`exit_end`). WasmCert models Preview 1's `proc_exit`, which unwinds the guest, as a trapping host call. A host that records the status and returns is also covered.
+- **Result.** Calling `exit` from any frame passes the status through unchanged, for every `i32` status, runs between the same states, and ends the same way: it returns when the adapter returns and traps when the adapter traps.
+- **Non-vacuity.** Some store links the module with all five adapter imports bound and all five exports present (`root_exit_linkable`).
+
+What the statement leaves unconstrained, a proof can't rely on:
+
+- Whether the adapter's exit returns. Code after a call to `exit` must be correct either way, or unreachable.
+- How the adapter maps a status to the host. The Preview 1 adapter passes it to `proc_exit`. A WASI 0.2 adapter maps 0 to `exit(ok)` and any other status to `exit(err)`, which the host reports as 1, unless the host offers `exit-with-code`. Each adapter records its mapping and checks it with fixtures.
+
+Commands that use `exit` can state their contract as "the run ends with one call to `root.exit` whose status is `command_status failed`", composing with this milestone. Moving cat, head, wc and uniq from `root_host.fail` to `root.exit` is follow-up work for each command, after a proof lands.
+
 ## Checked by fixtures, not by the theorem
 
-root has no fixtures of its own. The Preview 1 adapter in [wasi-p1.wat](wasi-p1.wat) is exercised by [cat's](../cat/README.md) Wasmtime checks, which cover binary input, EOF and injected read and write errors. Its argument functions are exercised by the fixtures of commands that take arguments.
+The [exit fixtures](fixtures.json) record the process status Wasmtime 42.0.1 reports through the Preview 1 adapter for each status passed to `exit`. They also cover a status out of range, code after `exit` that never runs, a return from `_start` without `exit`, and a trap, which exits with 134 and is not a command status.
+
+For byte I/O, root has no fixtures of its own. The Preview 1 adapter in [wasi-p1.wat](wasi-p1.wat) is exercised by [cat's](../cat/README.md) Wasmtime checks, which cover binary input, EOF and injected read and write errors. Its argument functions are exercised by the fixtures of commands that take arguments.
 
 Replay with `targets/root/verify.sh`, as described in the [README](README.md#replay-the-proof).
 

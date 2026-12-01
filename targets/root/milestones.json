@@ -7,6 +7,14 @@
       "statement": "io",
       "theorem": "io_accepted",
       "requires": []
+    },
+    {
+      "id": "root.exit",
+      "title": "Exit status",
+      "summary": "exit forwards a command's status to the host adapter unchanged, for every i32 status, and returns or traps as the adapter does.",
+      "statement": "exit",
+      "theorem": "exit_accepted",
+      "requires": []
     }
   ]
 }

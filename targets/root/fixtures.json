@@ -1,0 +1,61 @@
+[
+  {
+    "name": "success",
+    "milestone": "root.exit",
+    "start": "call root.exit with status 0",
+    "adapter": "proc_exit(0)",
+    "exit_status": 0
+  },
+  {
+    "name": "generic failure",
+    "milestone": "root.exit",
+    "start": "call root.exit with status 1",
+    "adapter": "proc_exit(1)",
+    "exit_status": 1
+  },
+  {
+    "name": "usage error",
+    "milestone": "root.exit",
+    "start": "call root.exit with status 2",
+    "adapter": "proc_exit(2)",
+    "exit_status": 2
+  },
+  {
+    "name": "largest status in range",
+    "milestone": "root.exit",
+    "start": "call root.exit with status 125",
+    "adapter": "proc_exit(125)",
+    "exit_status": 125
+  },
+  {
+    "name": "status out of range",
+    "milestone": "root.exit",
+    "start": "call root.exit with status 126",
+    "adapter": "proc_exit(126)",
+    "exit_status": 1,
+    "note": "Outside exit_status_in_range. Wasmtime reports an invalid exit code and exits with 1. Statuses 255 and -1 behave the same."
+  },
+  {
+    "name": "exit does not return",
+    "milestone": "root.exit",
+    "start": "call root.exit with status 1, then unreachable",
+    "adapter": "proc_exit(1)",
+    "exit_status": 1,
+    "note": "proc_exit unwinds the guest, so the instruction after the call never runs."
+  },
+  {
+    "name": "return without exit",
+    "milestone": "root.exit",
+    "start": "return from _start without calling root.exit",
+    "adapter": "none",
+    "exit_status": 0
+  },
+  {
+    "name": "trap without exit",
+    "milestone": "root.exit",
+    "start": "unreachable",
+    "adapter": "none",
+    "exit_status": 134,
+    "note": "A trap is not a command status. Wasmtime exits with 134. Commands must call exit rather than trap to report failure."
+  }
+]
