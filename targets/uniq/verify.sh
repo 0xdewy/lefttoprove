@@ -30,9 +30,9 @@ case $# in
 esac
 # Compile the shared root proof against the same embedded root bytes.
 mkdir "$work/proof" "$work/spec"
-cp "$root/Steps.v" "$root/root.v" "$here/Uniq.v" "$work/proof/"
+cp "$root/Steps.v" "$root/Root.v" "$here/Uniq.v" "$work/proof/"
 cp "$here/Contract.v" "$work/spec/UniqContract.v"
-cp "$root/Contract.v" "$work/spec/root_contract.v"
+cp "$root/Contract.v" "$work/spec/RootContract.v"
 cd "$work"
 
 embed() {
@@ -59,11 +59,11 @@ embed() {
 } > proof/ArtifactBytes.v
 
 set -- -R "$theories" Wasm -Q spec Specs -Q proof RootIO
-rocq compile -q "$@" spec/root_contract.v
+rocq compile -q "$@" spec/RootContract.v
 rocq compile -q "$@" spec/UniqContract.v
 rocq compile -q "$@" proof/ArtifactBytes.v
 rocq compile -q "$@" proof/Steps.v
-rocq compile -q "$@" proof/root.v
+rocq compile -q "$@" proof/Root.v
 rocq compile -q "$@" proof/Uniq.v
 "$here/../../verify" -silent "$@" RootIO.Uniq
 printf '%s\n' 'uniq proof checked.'

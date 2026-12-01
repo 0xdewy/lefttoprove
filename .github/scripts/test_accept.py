@@ -53,9 +53,9 @@ class OutputTests(unittest.TestCase):
         ]
         self.assertEqual(accept["checked_axioms"](safe), ["Stdlib.Logic.Classical_Prop.classic"])
         for unsafe in (
-            ["* Constants/Inductives relying on type-in-type:", "    RootIO.root.bad"],
+            ["* Constants/Inductives relying on type-in-type:", "    RootIO.Root.bad"],
             ["* Theory: Set is impredicative"],
-            ["* Inductives whose positivity is assumed:", "    RootIO.root.Bad"],
+            ["* Inductives whose positivity is assumed:", "    RootIO.Root.Bad"],
         ):
             with self.subTest(unsafe=unsafe), self.assertRaises(Rejected):
                 accept["checked_axioms"](unsafe)
@@ -74,7 +74,7 @@ class OutputTests(unittest.TestCase):
 
     def test_unknown_or_unresolved_axioms_are_rejected(self):
         with self.assertRaisesRegex(Rejected, "not in"):
-            accept["check_assumptions"](["cheat"], ["RootIO.root.cheat"], ALLOWLIST)
+            accept["check_assumptions"](["cheat"], ["RootIO.Root.cheat"], ALLOWLIST)
         with self.assertRaisesRegex(Rejected, "resolve"):
             accept["check_assumptions"](["cheat"], [], ALLOWLIST)
 
@@ -102,11 +102,11 @@ class GenerationTests(unittest.TestCase):
             root = Path(directory)
             folder = root / "targets" / "root"
             folder.mkdir(parents=True)
-            for name in ("Contract.v", "ArtifactBytes.v", "root.v", "Steps.v", "notes.md"):
+            for name in ("Contract.v", "ArtifactBytes.v", "Root.v", "Steps.v", "notes.md"):
                 (folder / name).write_text("")
             target = {"sources": ["targets/root"]}
-            self.assertEqual(sorted(accept["proof_sources"](root, target)), ["Steps.v", "root.v"])
-            (folder / "Link.v").symlink_to(folder / "root.v")
+            self.assertEqual(sorted(accept["proof_sources"](root, target)), ["Root.v", "Steps.v"])
+            (folder / "Link.v").symlink_to(folder / "Root.v")
             with self.assertRaisesRegex(Rejected, "regular file"):
                 accept["proof_sources"](root, target)
 
@@ -115,42 +115,42 @@ class GenerationTests(unittest.TestCase):
             root = Path(directory)
             for folder in ("a", "b"):
                 (root / folder).mkdir()
-                (root / folder / "root.v").write_text("")
+                (root / folder / "Root.v").write_text("")
             with self.assertRaisesRegex(Rejected, "another source folder"):
                 accept["proof_sources"](root, {"sources": ["a", "b"]})
 
 
 ROOT_HEADER = """From Stdlib Require Import List.
 From RootIO Require Import ArtifactBytes.
-From Specs Require Import root_contract.
+From Specs Require Import RootContract.
 """
 
 CHEATS = {
     "weaker type": {
-        "targets/root/root.v": ROOT_HEADER + """From Wasm Require Import binary_format_parser.
+        "targets/root/Root.v": ROOT_HEADER + """From Wasm Require Import binary_format_parser.
 Theorem artifact_accepted : exists m, run_parse_module root_bytes = Some m.
 Proof. eexists. vm_compute. reflexivity. Qed.
 """,
     },
     "axiom in a separate file": {
-        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : root_contract.accepted root_bytes.\n",
-        "targets/root/root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : root_contract.accepted root_bytes.
+        "targets/root/Cheat.v": ROOT_HEADER + "Axiom cheat : RootContract.accepted root_bytes.\n",
+        "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. exact cheat. Qed.
 """,
     },
     "axiom named like an allowlisted one": {
         "targets/root/Cheat.v": ROOT_HEADER + """Module Classical_Prop.
-Axiom classic : root_contract.accepted root_bytes.
+Axiom classic : RootContract.accepted root_bytes.
 End Classical_Prop.
 """,
-        "targets/root/root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
-Theorem artifact_accepted : root_contract.accepted root_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """From RootIO Require Import Cheat.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. exact Classical_Prop.classic. Qed.
 """,
     },
     "admitted proof": {
-        "targets/root/root.v": ROOT_HEADER + """Theorem artifact_accepted : root_contract.accepted root_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. Admitted.
 """,
     },
@@ -158,7 +158,7 @@ Proof. Admitted.
         "targets/root/Contract.v": """From Stdlib Require Import List Strings.Byte.
 Definition accepted (root_bytes : list Byte.byte) : Prop := True.
 """,
-        "targets/root/root.v": ROOT_HEADER + """Theorem artifact_accepted : root_contract.accepted root_bytes.
+        "targets/root/Root.v": ROOT_HEADER + """Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof. exact I. Qed.
 """,
     },

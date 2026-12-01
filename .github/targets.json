@@ -4,18 +4,18 @@
   "targets": {
     "root": {
       "contracts": [
-        {"module": "root_contract", "path": "targets/root/Contract.v"}
+        {"module": "RootContract", "path": "targets/root/Contract.v"}
       ],
       "sources": ["targets/root"],
-      "proof": "root",
-      "statement": "Specs.root_contract.accepted",
+      "proof": "Root",
+      "statement": "Specs.RootContract.accepted",
       "artifacts": [
         {"name": "root_bytes", "wat": "targets/root/root.wat"}
       ]
     },
     "cat": {
       "contracts": [
-        {"module": "root_contract", "path": "targets/root/Contract.v"},
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
         {"module": "CatContract", "path": "targets/cat/Contract.v"}
       ],
       "sources": ["targets/root", "targets/cat"],
@@ -28,7 +28,7 @@
     },
     "head": {
       "contracts": [
-        {"module": "root_contract", "path": "targets/root/Contract.v"},
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
         {"module": "HeadContract", "path": "targets/head/Contract.v"}
       ],
       "sources": ["targets/root", "targets/head"],
@@ -41,7 +41,7 @@
     },
     "wc": {
       "contracts": [
-        {"module": "root_contract", "path": "targets/root/Contract.v"},
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
         {"module": "WcContract", "path": "targets/wc/Contract.v"}
       ],
       "sources": ["targets/root", "targets/wc"],
@@ -54,7 +54,7 @@
     },
     "uniq": {
       "contracts": [
-        {"module": "root_contract", "path": "targets/root/Contract.v"},
+        {"module": "RootContract", "path": "targets/root/Contract.v"},
         {"module": "UniqContract", "path": "targets/uniq/Contract.v"}
       ],
       "sources": ["targets/root", "targets/uniq"],

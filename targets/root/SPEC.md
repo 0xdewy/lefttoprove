@@ -38,7 +38,7 @@ Cover empty input, embedded NUL bytes, one-byte chunks, an empty read before EOF
 A submission is accepted when this theorem replays, with exactly this type:
 
 ```coq
-Theorem artifact_accepted : root_contract.accepted root_bytes.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 ```
 
 `root_bytes` is the submitted `root.wasm`, assembled from `root.wat`. `accepted` is closed: [Contract.v](Contract.v) defines everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:

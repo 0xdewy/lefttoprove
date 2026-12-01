@@ -1,6 +1,6 @@
 # head line-count milestone
 
-The first `head` milestone is stdin-only `head -n N`, with the count read from argv through the [root byte I/O layer](../root/README.md). `head.wat` imports `arg_count`, `arg_byte`, `read_byte` and `write_byte` from `root` and uses the adapter's process exit on a usage error. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `root.v` from `targets/root` without changing them.
+The first `head` milestone is stdin-only `head -n N`, with the count read from argv through the [root byte I/O layer](../root/README.md). `head.wat` imports `arg_count`, `arg_byte`, `read_byte` and `write_byte` from `root` and uses the adapter's process exit on a usage error. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `Root.v` from `targets/root` without changing them.
 
 ## Run stdin-only head
 

@@ -204,7 +204,7 @@ End Execution.
 (* The accepted statement. root_bytes is the submitted root.wasm, embedded
    by the replay environment. The proof is checked against this type exactly:
 
-     Theorem artifact_accepted : root_contract.accepted root_bytes. *)
+     Theorem artifact_accepted : RootContract.accepted root_bytes. *)
 Definition accepted (root_bytes : list Byte.byte) : Prop :=
   exists root_m,
     run_parse_module root_bytes = Some root_m /\

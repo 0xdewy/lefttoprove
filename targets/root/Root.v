@@ -1,9 +1,9 @@
 From Stdlib Require Import List NArith ZArith Strings.String Relations.Relation_Operators.
 From Wasm Require Import binary_format_parser opsem.
 From RootIO Require Import ArtifactBytes Steps.
-From Specs Require Import root_contract.
+From Specs Require Import RootContract.
 
-Import ListNotations root_contract.
+Import ListNotations RootContract.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
@@ -298,7 +298,7 @@ Qed.
 
 End Execution.
 
-Theorem artifact_accepted : root_contract.accepted root_bytes.
+Theorem artifact_accepted : RootContract.accepted root_bytes.
 Proof.
   exists root_module. split; [exact root_decodes |].
   intros hfc memory runtime.

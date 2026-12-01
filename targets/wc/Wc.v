@@ -3,8 +3,8 @@ From Stdlib Require Import List NArith ZArith Lia Strings.Byte Strings.String
 From mathcomp Require ssrbool ssrnat seq.
 From Wasm Require Import datatypes operations binary_format_parser opsem.
 From RootIO Require Import ArtifactBytes.
-From RootIO Require root.
-From Specs Require root_contract.
+From RootIO Require Root.
+From Specs Require RootContract.
 From Specs Require Import WcContract.
 
 Import ListNotations.
@@ -71,7 +71,7 @@ Definition start_code :=
 
 Definition wc_module :=
   Build_module
-    [root.read_type; root.write_type; Tf [] []; count_type; Tf [i32_type] [];
+    [Root.read_type; Root.write_type; Tf [] []; count_type; Tf [i32_type] [];
      Tf [i32_type; i32_type] []]
     [count_code; emit_code; pad_code; field_code; start_code]
     [] [] [] [] [] None
@@ -175,8 +175,8 @@ Context {hfc : host_function_class} {memory : BlockUpdateMemory}
 
 (* Forget only the stored function typing, preserving the same resolver. *)
 Lemma root_read_linked s inst adapter_read :
-  linked s root.root_module inst (root_imports adapter_read) ->
-  root_contract.linked s root.root_module inst (root_imports adapter_read).
+  linked s Root.root_module inst (root_imports adapter_read) ->
+  RootContract.linked s Root.root_module inst (root_imports adapter_read).
 Proof.
   intros [Htypes [imports [own [Hfuncs [Himports Hown]]]]].
   split; [exact Htypes |].
@@ -461,9 +461,9 @@ Context (stdin : host_state -> list Byte.byte) (ready : machine -> Prop).
 Context (root_inst wc_inst : moduleinst) (adapter_read root_read entry : funcaddr).
 Hypothesis host_reads : stdin_host stdin ready adapter_read.
 Hypothesis ready_linked : forall q, ready q ->
-  linked (snd q) root.root_module root_inst (root_imports adapter_read) /\
+  linked (snd q) Root.root_module root_inst (root_imports adapter_read) /\
   linked (snd q) wc_module wc_inst (wc_imports root_read).
-Hypothesis root_export : exported root.root_module root_inst "read_byte" root_read.
+Hypothesis root_export : exported Root.root_module root_inst "read_byte" root_read.
 Hypothesis wc_export : exported wc_module wc_inst "count" entry.
 
 (* One call of root's read_byte returns the next stdin byte and consumes it. *)
@@ -477,7 +477,7 @@ Proof.
   pose proof (root_read_linked _ _ _ (proj1 (ready_linked q Hready))) as Hlinked.
   destruct (host_reads q Hready) as [q' [Hready' [Hstdin Hrun]]].
   exists q'. split; [exact Hready' | split; [exact Hstdin |]].
-  exact (root.root_read_forwards_at (snd q) root_inst (root_imports adapter_read) adapter_read root_read
+  exact (Root.root_read_forwards_at (snd q) root_inst (root_imports adapter_read) adapter_read root_read
     Hlinked (fun _ H => H eq_refl eq_refl) root_export
     (fst q) (fst q') (snd q') (I32.repr (next_read (stdin (fst q)))) Hrun caller).
 Qed.
@@ -630,7 +630,7 @@ Definition wc_inst0 :=
   Build_moduleinst (mod_types wc_module) [4%N; 5%N; 13%N; 8%N; 9%N; 10%N; 11%N; 12%N]
     [] [] [] [] [] [].
 Definition store0 : store_record :=
-  root.witness_store_with
+  Root.witness_store_with
     [FC_func_native count_type wc_inst0 count_code;
      FC_func_native (Tf [i32_type] []) wc_inst0 emit_code;
      FC_func_native (Tf [i32_type] []) wc_inst0 pad_code;
@@ -641,24 +641,24 @@ Definition store0 : store_record :=
 End Execution.
 
 Lemma artifacts_linkable {hfc : host_function_class} {memory : BlockUpdateMemory} :
-  @linkable hfc memory root.root_module wc_module.
+  @linkable hfc memory Root.root_module wc_module.
 Proof.
-  exists store0, root.witness_inst, wc_inst0, 0%N, 4%N, 8%N.
+  exists store0, Root.witness_inst, wc_inst0, 0%N, 4%N, 8%N.
   split; [| split; [| split]].
   - split; [reflexivity |].
     exists [0%N; 1%N; 2%N; 3%N], [4%N; 5%N; 6%N; 7%N]. split; [reflexivity |]. split.
-    + cbn [root.root_module mod_imports].
+    + cbn [Root.root_module mod_imports].
       repeat (apply Forall2_cons; [split | ]).
-      { exists 0%N, root.read_type, (FC_func_native root.read_type root.witness_inst root.read_code).
+      { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
         repeat split; reflexivity. }
       { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 1%N, root.write_type, (FC_func_native root.write_type root.witness_inst root.write_code).
+      { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
         repeat split; reflexivity. }
       { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 0%N, root.read_type, (FC_func_native root.read_type root.witness_inst root.count_code).
+      { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.count_code).
         repeat split; reflexivity. }
       { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 2%N, root.arg_byte_type, (FC_func_native root.arg_byte_type root.witness_inst root.byte_code).
+      { exists 2%N, Root.arg_byte_type, (FC_func_native Root.arg_byte_type Root.witness_inst Root.byte_code).
         repeat split; reflexivity. }
       { unfold root_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
       apply Forall2_nil.
@@ -667,10 +667,10 @@ Proof.
     exists [4%N; 5%N; 13%N], [8%N; 9%N; 10%N; 11%N; 12%N]. split; [reflexivity |]. split.
     + cbn [wc_module mod_imports].
       repeat (apply Forall2_cons; [split | ]).
-      { exists 0%N, root.read_type, (FC_func_native root.read_type root.witness_inst root.read_code).
+      { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
         repeat split; reflexivity. }
       { unfold wc_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
-      { exists 1%N, root.write_type, (FC_func_native root.write_type root.witness_inst root.write_code).
+      { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
         repeat split; reflexivity. }
       { unfold wc_imports; intros Hm Hn; first [reflexivity | discriminate Hm | discriminate Hn]. }
       { exists 2%N, (Tf [] []), (FC_func_native (Tf [] []) wc_inst0 (Build_module_func 2%N [] [])).
@@ -684,8 +684,8 @@ Qed.
 
 Theorem artifact_accepted : WcContract.accepted root_bytes wc_bytes.
 Proof.
-  exists root.root_module, wc_module.
-  split; [exact root.root_decodes |]. split; [exact wc_decodes |].
+  exists Root.root_module, wc_module.
+  split; [exact Root.root_decodes |]. split; [exact wc_decodes |].
   intros hfc memory runtime. split; [apply artifacts_linkable |].
   intros stdin ready root_inst wc_inst adapter_read root_read entry
     Hhost Hlinked Hroot Hwc q f Hready _.

@@ -1,6 +1,6 @@
 # cat byte-copy milestone
 
-The first `cat` milestone is a no-argument, stdin-only copy built on the [root byte I/O layer](../root/README.md). `cat.wat` imports `read_byte` and `write_byte` from `root` and uses the adapter's process exit on error. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `root.v` from `targets/root` without changing them.
+The first `cat` milestone is a no-argument, stdin-only copy built on the [root byte I/O layer](../root/README.md). `cat.wat` imports `read_byte` and `write_byte` from `root` and uses the adapter's process exit on error. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `Root.v` from `targets/root` without changing them.
 
 ## Run stdin-only cat
 

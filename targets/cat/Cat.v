@@ -1,10 +1,10 @@
 From Stdlib Require Import List NArith ZArith Lia Strings.Byte Strings.String
   Relations.Relation_Operators.
 From Wasm Require Import binary_format_parser opsem.
-From RootIO Require Import ArtifactBytes Steps root.
-From Specs Require Import root_contract CatContract.
+From RootIO Require Import ArtifactBytes Steps Root.
+From Specs Require Import RootContract CatContract.
 
-Import ListNotations root_contract.
+Import ListNotations RootContract.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
@@ -40,13 +40,13 @@ Definition cat_module :=
 Lemma cat_decodes : run_parse_module cat_bytes = Some cat_module.
 Proof. vm_compute. reflexivity. Qed.
 
-Notation ReadByte := root_contract.NextByte.
-Notation EndOfInput := root_contract.EndOfInput.
-Notation ReadError := root_contract.ReadError.
+Notation ReadByte := RootContract.NextByte.
+Notation EndOfInput := RootContract.EndOfInput.
+Notation ReadError := RootContract.ReadError.
 Definition byte_word b := I32.repr (Z.of_N (Byte.to_N b)).
-Definition read_word r := I32.repr (root_contract.read_result r).
+Definition read_word r := I32.repr (RootContract.read_result r).
 Definition status_word (failed : bool) := if failed then I32.one else I32.zero.
-Definition write_word failed := I32.repr (root_contract.write_result (negb failed)).
+Definition write_word failed := I32.repr (RootContract.write_result (negb failed)).
 Definition admin_word n := v_to_e (word n).
 Definition slot inst n := Build_frame [word n] inst.
 
@@ -102,7 +102,7 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
-(* root's witness store from root.v, extended with cat's functions at 8 and
+(* root's witness store from Root.v, extended with cat's functions at 8 and
    9 and a stand-in for root_host.fail at 10. *)
 Definition witness_cat_inst :=
   Build_moduleinst [read_type; write_type; start_type] [4%N; 5%N; 10%N; 8%N; 9%N]
@@ -339,7 +339,7 @@ Proof.
 Qed.
 
 (* A host trace with the copied bytes and failure flag it determines. *)
-Inductive transfer : machine -> list root_contract.read_event -> list bool ->
+Inductive transfer : machine -> list RootContract.read_event -> list bool ->
     list Byte.byte -> bool -> machine -> Prop :=
 | TransferEnd q q' reads writes :
     read_event q EndOfInput q' -> transfer q (EndOfInput :: reads) writes [] false q'
