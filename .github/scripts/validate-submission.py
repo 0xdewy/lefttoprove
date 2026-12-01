@@ -54,6 +54,16 @@ def validate_maintenance(pull, target, changes):
         sys.exit("Maintenance must touch a path covered by Recheck proofs.")
 
 
+def validate_obligation(body, target):
+    # Optional. A draft with this line claims one milestone of the target
+    # rather than the whole target.
+    lines = re.findall(r"^Obligation:[ \t]*([^\r\n]*)", body, re.MULTILINE)
+    if len(lines) > 1:
+        sys.exit("Include at most one Obligation: <target>.<milestone> line.")
+    if lines and not re.fullmatch(re.escape(target) + r"(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+", lines[0].strip()):
+        sys.exit(f"Obligation: must name a milestone of {target}, such as {target}.<milestone>.")
+
+
 def main():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     pull = event["pull_request"]
@@ -66,6 +76,7 @@ def main():
         sys.exit("Include exactly one Contribution: proof, scope, or maintenance line.")
 
     target, kind = targets[0].strip(), kinds[0].strip()
+    validate_obligation(body, target)
     folder = Path("targets") / target
     changes = subprocess.check_output(
         ["git", "diff", "--no-renames", "--name-only", "-z", pull["base"]["sha"], "HEAD"],

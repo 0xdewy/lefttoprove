@@ -7,6 +7,7 @@ validator = runpy.run_path(str(Path(__file__).with_name("validate-submission.py"
 first_unproven_token = validator["first_unproven_token"]
 validate_scope = validator["validate_scope"]
 validate_maintenance = validator["validate_maintenance"]
+validate_obligation = validator["validate_obligation"]
 
 
 class RocqTokenTests(unittest.TestCase):
@@ -23,6 +24,18 @@ class RocqTokenTests(unittest.TestCase):
             with self.subTest(token=token):
                 source = f'(* Outer (* inner *) comment. *) Definition msg := "(*".\n{token}.'
                 self.assertEqual(first_unproven_token(source), token)
+
+
+class ObligationTests(unittest.TestCase):
+    def test_optional_milestone_of_the_target(self):
+        validate_obligation("Target: root\nContribution: scope\n", "root")
+        validate_obligation("Target: root\nObligation: root.preopens\r\n", "root")
+
+    def test_rejects_other_targets_malformed_ids_and_duplicates(self):
+        for body in ("Obligation: cat.copy", "Obligation: root", "Obligation: root.",
+                     "Obligation: root.Preopens", "Obligation: root.preopens\nObligation: root.exit"):
+            with self.subTest(body=body), self.assertRaises(SystemExit):
+                validate_obligation(body, "root")
 
 
 class ScopeTests(unittest.TestCase):

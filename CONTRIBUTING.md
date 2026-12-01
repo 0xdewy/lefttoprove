@@ -9,6 +9,7 @@ Start with a task brief in `targets/`. Read the supported invocation, input doma
 ```sh
 ./ltp next              # open targets nobody has claimed, best first
 ./ltp claim cat         # open a draft pull request that claims cat
+./ltp claim root.exit --scope   # or claim one milestone of a target
 ./ltp check cat         # replay targets/cat/verify.sh exactly as CI does
 ./ltp submit            # check, push, and mark the draft ready for review
 ```
@@ -19,11 +20,12 @@ Start with a task brief in `targets/`. Read the supported invocation, input doma
 
 ## Claim a target
 
-A draft pull request with the `Target:` and `Contribution:` lines claims a target. `./ltp claim <target>` opens one for you. The [review queue](https://lefttoprove.com/review/) shows drafts, so others can see the target is taken.
+A draft pull request with the `Target:` and `Contribution:` lines claims a target. Add an `Obligation:` line naming one of the target's milestones, such as `Obligation: root.preopens`, to claim only that milestone. Others can then work on the target's other milestones at the same time. The milestones and their IDs are listed in the target's [bundle](https://lefttoprove.com/bundles/root.json). `./ltp claim <target>` or `./ltp claim <target>.<milestone>` opens the draft for you. The [review queue](https://lefttoprove.com/review/) shows drafts, so others can see what is taken.
 
-- **One claim per contributor per target.** Don't open a second draft for a target you already hold. Before claiming, check that nobody else holds an active claim on it (`./ltp next` does this).
-- **Claims expire after 7 days of silence.** Each day a workflow looks for draft `Contribution: proof` pull requests with no commits or comments for 7 days. It comments and adds the `claim-expired` label. It doesn't close the pull request. A new commit or comment renews the claim and removes the label.
-- **An expired claim is free to take over.** Anyone may claim the target. `./ltp claim` notes the expired pull request it takes over. Read that pull request first and build on its work where you can.
+- **One claim per contributor per task.** Don't open a second draft for a target or milestone you already hold. Before claiming, check that nobody else holds an active claim on it (`./ltp next` does this). A claim on a whole target overlaps every milestone of it, and a claim on any milestone blocks a whole-target claim.
+- **Scope a milestone before proving it.** `./ltp claim <target>.<milestone>` without `--scope` only works once the milestone has a Rocq statement in the target's contract. Until then, claim it with `--scope`.
+- **Claims expire after 7 days of silence.** Each day a workflow looks for draft `Contribution: proof` or `Contribution: scope` pull requests with no commits or comments for 7 days. It comments and adds the `claim-expired` label. It doesn't close the pull request. A new commit or comment renews the claim and removes the label.
+- **An expired claim is free to take over.** Anyone may claim the target, or its milestone. `./ltp claim` notes the expired pull request it takes over. Read that pull request first and build on its work where you can.
 - **Leave a handoff note when you stop.** Comment with what is done, what remains, and anything that didn't work, then close the draft. If you can't finish but want to keep going later, say so in a comment. That renews the claim.
 
 When the work is ready, fill in the Scope and Replay sections and run `./ltp submit`.

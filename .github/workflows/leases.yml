@@ -1,6 +1,7 @@
 name: Claim leases
 
-# A draft pull request with Target: and Contribution: lines claims a target.
+# A draft pull request with Target: and Contribution: lines claims a target,
+# or only the milestone named by an Obligation: line.
 # A claim lapses after 7 days with no commit or comment: this workflow then
 # comments and adds the claim-expired label. It never closes the pull
 # request. A new commit or comment removes the label.
