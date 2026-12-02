@@ -1,5 +1,6 @@
 From Stdlib Require Import List NArith ZArith Strings.Byte Strings.String.
 From Wasm Require Import datatypes operations opsem binary_format_parser.
+From Specs Require RootContract.
 Import ListNotations.
 
 (* The wc milestone: stdin-only `wc -l -c`, counted through root's
@@ -80,6 +81,65 @@ Definition root_imports (adapter_read : funcaddr) (module_name import_name : nam
 Definition wc_imports (root_read : funcaddr) (module_name import_name : name) address :=
   module_name = byte_name "root" -> import_name = byte_name "read_byte" ->
   address = root_read.
+
+(* The wc.exit milestone's report: "%7d %7d\n" with the line and byte
+   counts, in unsigned decimal, each right-aligned to 7 columns and wider
+   when it needs more digits. *)
+Definition digit (d : N) : Byte.byte :=
+  match Byte.of_N (48 + d) with Some b => b | None => Byte.x30 end.
+
+Fixpoint decimal_digits (fuel : nat) (n : N) : list Byte.byte :=
+  match fuel with
+  | O => []
+  | S fuel' =>
+      (if N.ltb n 10 then [] else decimal_digits fuel' (N.div n 10)) ++
+      [digit (N.modulo n 10)]
+  end.
+
+(* Every count is below 2^32, which has at most 10 digits. *)
+Definition decimal_text (n : nat) : list Byte.byte := decimal_digits 10 (N.of_nat n).
+
+Definition field (width : nat) (n : nat) : list Byte.byte :=
+  repeat Byte.x20 (width - List.length (decimal_text n)) ++ decimal_text n.
+
+Definition report (input : list Byte.byte) : list Byte.byte :=
+  field 7 (fst (counts input)) ++ [Byte.x20] ++ field 7 (snd (counts input)) ++ [Byte.x0a].
+
+(* The two-line fixture: "one\ntwo\n" reports "      2       8\n". *)
+Example report_two_lines :
+  report [Byte.x6f; Byte.x6e; Byte.x65; Byte.x0a; Byte.x74; Byte.x77; Byte.x6f; Byte.x0a]
+  = [Byte.x20; Byte.x20; Byte.x20; Byte.x20; Byte.x20; Byte.x20; Byte.x32; Byte.x20;
+     Byte.x20; Byte.x20; Byte.x20; Byte.x20; Byte.x20; Byte.x20; Byte.x38; Byte.x0a].
+Proof. reflexivity. Qed.
+
+Example report_empty :
+  report [] = repeat Byte.x20 6 ++ [Byte.x30; Byte.x20] ++ repeat Byte.x20 6 ++ [Byte.x30; Byte.x0a].
+Proof. reflexivity. Qed.
+
+(* The largest count has 10 digits and no padding. *)
+Example decimal_text_max :
+  decimal_digits 10 4294967295%N =
+  [Byte.x34; Byte.x32; Byte.x39; Byte.x34; Byte.x39; Byte.x36; Byte.x37; Byte.x32; Byte.x39; Byte.x35].
+Proof. reflexivity. Qed.
+
+Definition i32 (n : Z) : value := VAL_num (VAL_int32 (Wasm_int.Int32.repr n)).
+
+(* The wc.exit milestone's pinned imports. root's read_byte and write_byte
+   imports are the host adapter's functions. wc's root.read_byte,
+   root.write_byte and root.exit are root's exports. root_host.fail is no
+   longer needed. *)
+Definition root_io_imports (adapter_read adapter_write : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  module_name = byte_name "root_host" ->
+  (import_name = byte_name "read_byte" -> address = adapter_read) /\
+  (import_name = byte_name "write_byte" -> address = adapter_write).
+
+Definition wc_exit_imports (root_read root_write root_exit : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  module_name = byte_name "root" ->
+  (import_name = byte_name "read_byte" -> address = root_read) /\
+  (import_name = byte_name "write_byte" -> address = root_write) /\
+  (import_name = byte_name "exit" -> address = root_exit).
 
 Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
@@ -163,6 +223,90 @@ Definition linkable (root_m wc_m : module) : Prop :=
     exported root_m root_inst "read_byte" root_read /\
     count_exported wc_m wc_inst entry.
 
+(* The wc.exit host model. stdin and stdout are any views of the host
+   state as byte streams, and `read_fails` says whether reading past the
+   last stdin byte fails (-2) instead of reporting end of input (-1). From
+   a ready state:
+   - a read returns the next stdin byte and consumes it, or at the end of
+     stdin returns -1, or -2 when read_fails holds, and consumes nothing;
+   - a write of any byte succeeds (0) and appends it to stdout.
+   Each call leaves the other views alone and leads to another ready state.
+   Write failures are outside this milestone. *)
+Definition report_host (stdin stdout : host_state -> list Byte.byte)
+    (read_fails : host_state -> bool) (ready : machine -> Prop)
+    (adapter_read adapter_write : funcaddr) : Prop :=
+  (forall q, ready q ->
+    exists q', ready q' /\
+      stdin (fst q') = tl (stdin (fst q)) /\
+      read_fails (fst q') = read_fails (fst q) /\
+      stdout (fst q') = stdout (fst q) /\
+      forall f,
+        reduce_trans (fst q, snd q, f, invocation adapter_read [])
+                     (fst q', snd q', f,
+                      [v_to_e (i32 (match stdin (fst q) with
+                                    | [] => if read_fails (fst q) then -2 else -1
+                                    | b :: _ => Z.of_N (Byte.to_N b)
+                                    end))])) /\
+  (forall q b, ready q ->
+    exists q', ready q' /\
+      stdin (fst q') = stdin (fst q) /\
+      read_fails (fst q') = read_fails (fst q) /\
+      stdout (fst q') = stdout (fst q) ++ [b] /\
+      forall f,
+        reduce_trans (fst q, snd q, f,
+                      invocation adapter_write [i32 (Z.of_N (Byte.to_N b))])
+                     (fst q', snd q', f, [v_to_e (i32 (RootContract.write_result true))])).
+
+(* For every host meeting the model, and every linking of root and wc that
+   the host preserves, calling wc's `_start` from any ready state whose stdin
+   is shorter than `bound` writes the report of all of stdin and then calls
+   root's exit export once: with 0 at end of input, and with 1 when the read
+   past the last byte fails, which is RootContract.command_status of whether
+   it failed. GNU wc does the same: it reports the counts of the bytes read
+   before the error and exits with 1. Whatever that exit call does from the
+   state after the report, returning with no values or trapping
+   (RootContract.exit_end), `_start` ends the same way, between the same
+   states. *)
+Definition reports_with_status (root_m wc_m : module) : Prop :=
+  forall stdin stdout read_fails (ready : machine -> Prop)
+         (root_inst wc_inst : moduleinst)
+         (adapter_read adapter_write root_read root_write root_exit entry : funcaddr),
+    report_host stdin stdout read_fails ready adapter_read adapter_write ->
+    (forall q, ready q ->
+       linked (snd q) root_m root_inst (root_io_imports adapter_read adapter_write) /\
+       linked (snd q) wc_m wc_inst (wc_exit_imports root_read root_write root_exit)) ->
+    exported root_m root_inst "read_byte" root_read ->
+    exported root_m root_inst "write_byte" root_write ->
+    exported root_m root_inst "exit" root_exit ->
+    exported wc_m wc_inst "_start" entry ->
+    forall q,
+      ready q ->
+      List.length (stdin (fst q)) < bound ->
+      exists mid,
+        stdout (fst mid) = stdout (fst q) ++ report (stdin (fst q)) /\
+        forall q' final,
+          RootContract.exit_end final ->
+          (forall f, reduce_trans (fst mid, snd mid, f,
+                                   invocation root_exit
+                                     [i32 (RootContract.command_status (read_fails (fst q)))])
+                                  (fst q', snd q', f, final)) ->
+          forall f,
+            reduce_trans (fst q, snd q, f, invocation entry [])
+                         (fst q', snd q', f, final).
+
+(* Non-vacuity for wc.exit: some store links root, with both I/O adapters
+   bound and read_byte, write_byte and exit exported, and wc, with all
+   three root imports bound and `_start` exported. *)
+Definition exit_linkable (root_m wc_m : module) : Prop :=
+  exists (s : store_record) (root_inst wc_inst : moduleinst)
+         (adapter_read adapter_write root_read root_write root_exit entry : funcaddr),
+    linked s root_m root_inst (root_io_imports adapter_read adapter_write) /\
+    linked s wc_m wc_inst (wc_exit_imports root_read root_write root_exit) /\
+    exported root_m root_inst "read_byte" root_read /\
+    exported root_m root_inst "write_byte" root_write /\
+    exported root_m root_inst "exit" root_exit /\
+    exported wc_m wc_inst "_start" entry.
+
 End Execution.
 
 (* The accepted statement. root_bytes and wc_bytes are the assembled
@@ -179,10 +323,24 @@ Definition count (root_bytes wc_bytes : list Byte.byte) : Prop :=
       @linkable hfc memory root_m wc_m /\
       @counts_stdin hfc memory runtime root_m wc_m.
 
+(* The wc.exit milestone: `_start` writes the report and ends through
+   root.exit with wc's status. The proof is checked against this type
+   exactly:
+
+     Theorem exit_status_accepted : WcContract.exit_status root_bytes wc_bytes. *)
+Definition exit_status (root_bytes wc_bytes : list Byte.byte) : Prop :=
+  exists root_m wc_m,
+    run_parse_module root_bytes = Some root_m /\
+    run_parse_module wc_bytes = Some wc_m /\
+    forall (hfc : host_function_class) (memory : BlockUpdateMemory)
+           (runtime : @host hfc memory),
+      @exit_linkable hfc memory root_m wc_m /\
+      @reports_with_status hfc memory runtime root_m wc_m.
+
 (* wc's headline: the conjunction of its milestones, in the order
    milestones.json lists them. The acceptance check requires this shape, and
    accepts wc once every milestone's theorem is checked. A scope pull
    request adds a milestone by defining its statement above, adding it here
    and registering it in milestones.json. Proved milestones stay checked. *)
 Definition accepted (root_bytes wc_bytes : list Byte.byte) : Prop :=
-  count root_bytes wc_bytes.
+  count root_bytes wc_bytes /\ exit_status root_bytes wc_bytes.

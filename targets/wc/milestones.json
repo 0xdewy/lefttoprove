@@ -7,6 +7,14 @@
       "statement": "count",
       "theorem": "count_accepted",
       "requires": ["root.io"]
+    },
+    {
+      "id": "wc.exit",
+      "title": "Report and exit status through root",
+      "summary": "_start writes \"%7d %7d\\n\" with the counts of all of stdin, then calls root.exit with 0 at end of input or 1 after a read error, and ends as that call ends.",
+      "statement": "exit_status",
+      "theorem": "exit_status_accepted",
+      "requires": ["wc.count", "root.exit"]
     }
   ]
 }
