@@ -117,8 +117,11 @@ def main():
             if hashlib.sha256(wasm).hexdigest() != artifact["sha256"] or (name in artifacts and artifacts[name] != wasm):
                 raise ValueError(f"Inconsistent replay bytes for {name}")
             artifacts[name] = wasm
+        proof_name = f"{spec['proof']}.v"
+        if proof_name not in proofs:
+            raise ValueError(f"Missing proof source for {target}")
         for milestone in checked:
-            milestones[milestone] = f"proof/{spec['proof']}.v"
+            milestones[milestone] = f"proof/{proof_name}"
 
     if not milestones:
         raise ValueError("Replay has no checked milestones")
