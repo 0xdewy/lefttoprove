@@ -1,0 +1,146 @@
+[
+  {
+    "name": "single component",
+    "args": [
+      "foo"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "two components",
+    "args": [
+      "a/b"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "nested path",
+    "args": [
+      "a/b/c"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "612f620a",
+    "exitStatus": 0
+  },
+  {
+    "name": "trailing slash",
+    "args": [
+      "a/b/"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "multiple trailing slashes",
+    "args": [
+      "a/b///"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "single component with trailing slash",
+    "args": [
+      "foo/"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "repeated internal slashes",
+    "args": [
+      "a///b"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "repeated internal and trailing slashes",
+    "args": [
+      "a///b///"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "dot",
+    "args": [
+      "."
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "dotdot",
+    "args": [
+      ".."
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "dot slash file",
+    "args": [
+      "./foo"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "dotdot slash file",
+    "args": [
+      "../foo"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "dot slash trailing",
+    "args": [
+      "./"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "2e0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "file slash dot",
+    "args": [
+      "a/."
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "file slash dotdot",
+    "args": [
+      "a/.."
+    ],
+    "stdinHex": "",
+    "stdoutHex": "610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "spaces in path",
+    "args": [
+      "my dir/my file.txt"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "6d79206469720a",
+    "exitStatus": 0
+  }
+]

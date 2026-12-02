@@ -1,0 +1,12 @@
+{
+  "milestones": [
+    {
+      "id": "dirname.parent",
+      "title": "Relative pathname parent",
+      "summary": "_start reads one nonempty relative pathname without NUL or leading hyphen from argv, writes its parent text and LF to stdout, preserves stdin, and exits with status 0 through root.exit.",
+      "statement": "parent",
+      "theorem": "parent_accepted",
+      "requires": ["root.io", "root.exit"]
+    }
+  ]
+}
