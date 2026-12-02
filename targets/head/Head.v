@@ -20,7 +20,7 @@ Definition result_block := BT_valtype (Some word_type).
 Definition start_type := Tf [] [].
 
 (* Function indices: 0 read_byte, 1 write_byte, 2 arg_count, 3 arg_byte,
-   4 fail, 5 parse, 6 copy, 7 head, 8 _start. *)
+   4 exit, 5 parse, 6 copy, 7 head, 8 _start. *)
 
 (* parse. Locals: 0 n, 1 pos, 2 b. *)
 Definition prefix_check := [
@@ -72,18 +72,18 @@ Definition head_body := [
   BI_call 5%N; BI_local_tee 0%N; literal (-1); relop ROI_eq;
   BI_if result_block [literal 1] [BI_local_get 0%N; BI_call 6%N]].
 Definition head_code := Build_module_func 0%N [word_type] head_body.
-Definition start_code :=
-  Build_module_func 3%N [] [BI_call 7%N; BI_if empty_block [BI_call 4%N; BI_unreachable] []].
+(* _start. Passes head's status to root.exit. *)
+Definition start_code := Build_module_func 4%N [] [BI_call 7%N; BI_call 4%N].
 
 Definition head_module :=
-  Build_module [read_type; write_type; arg_byte_type; start_type]
+  Build_module [read_type; write_type; arg_byte_type; exit_type; start_type]
     [parse_code; copy_code; head_code; start_code]
     [] [] [] [] [] None
     [Build_module_import (byte_name "root") (byte_name "read_byte") (MID_func 0%N);
      Build_module_import (byte_name "root") (byte_name "write_byte") (MID_func 1%N);
      Build_module_import (byte_name "root") (byte_name "arg_count") (MID_func 0%N);
      Build_module_import (byte_name "root") (byte_name "arg_byte") (MID_func 2%N);
-     Build_module_import (byte_name "root_host") (byte_name "fail") (MID_func 3%N)]
+     Build_module_import (byte_name "root") (byte_name "exit") (MID_func 3%N)]
     [Build_module_export (byte_name "head") (MED_func 7%N);
      Build_module_export (byte_name "_start") (MED_func 8%N)].
 
@@ -684,8 +684,8 @@ Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
 
 Lemma head_linked_shape (s : store_record) inst rr rw rc rb :
   linked s head_module inst (head_imports rr rw rc rb) ->
-  exists fail parse copy head start,
-    inst_funcs inst = [rr; rw; rc; rb; fail; parse; copy; head; start] /\
+  exists exit parse copy head start,
+    inst_funcs inst = [rr; rw; rc; rb; exit; parse; copy; head; start] /\
     lookup_N (s_funcs s) parse = Some (FC_func_native read_type inst parse_code) /\
     lookup_N (s_funcs s) copy = Some (FC_func_native write_type inst copy_code) /\
     lookup_N (s_funcs s) head = Some (FC_func_native read_type inst head_code).
@@ -711,7 +711,7 @@ Proof.
     Hc : exists _, _ /\ lookup_N _ ?c = Some (FC_func_native _ _ copy_code),
     Hh : exists _, _ /\ lookup_N _ ?h = Some (FC_func_native _ _ head_code),
     Hs : exists _, _ /\ lookup_N _ ?t = Some (FC_func_native _ _ start_code),
-    Hf : (exists _, _) /\ head_imports _ _ _ _ _ (byte_name "fail") ?x |- _ =>
+    Hf : (exists _, _) /\ head_imports _ _ _ _ _ (byte_name "exit") ?x |- _ =>
       destruct Hp as [tp [Htp Hp]]; cbn in Htp; injection Htp as <-;
       destruct Hc as [tc [Htc Hc]]; cbn in Htc; injection Htc as <-;
       destruct Hh as [th [Hth Hh]]; cbn in Hth; injection Hth as <-;
@@ -729,11 +729,57 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
+Lemma head_export_start inst entry :
+  exported head_module inst "_start" entry ->
+  lookup_N (inst_funcs inst) 8%N = Some entry.
+Proof.
+  intros [index [Hin Hlookup]].
+  destruct Hin as [Heq | [Heq | []]].
+  - vm_compute in Heq. discriminate.
+  - injection Heq as <-. exact Hlookup.
+Qed.
+
+(* With head.exit's linking, head's exit import is root's exit and `_start`
+   holds start_code. *)
+Lemma head_exit_shape (s : store_record) inst rr rw rc rb re :
+  linked s head_module inst (head_exit_imports rr rw rc rb re) ->
+  exists parse copy head start,
+    inst_funcs inst = [rr; rw; rc; rb; re; parse; copy; head; start] /\
+    lookup_N (s_funcs s) start = Some (FC_func_native start_type inst start_code).
+Proof.
+  intros [_ [imports [own [Hfuncs [Himports Hown]]]]].
+  cbn [mod_imports mod_funcs head_module] in Himports, Hown.
+  invert_forall2.
+  cbn [imp_module imp_name] in *.
+  match goal with
+  | H1 : (exists _, _) /\ head_exit_imports _ _ _ _ _ _ (byte_name "read_byte") ?a,
+    H2 : (exists _, _) /\ head_exit_imports _ _ _ _ _ _ (byte_name "write_byte") ?b,
+    H3 : (exists _, _) /\ head_exit_imports _ _ _ _ _ _ (byte_name "arg_count") ?c,
+    H4 : (exists _, _) /\ head_exit_imports _ _ _ _ _ _ (byte_name "arg_byte") ?d,
+    H5 : (exists _, _) /\ head_exit_imports _ _ _ _ _ _ (byte_name "exit") ?e |- _ =>
+      destruct H1 as [_ [H1 _]]; destruct H2 as [_ [H2 _]];
+      destruct H3 as [_ [H3 _]]; destruct H4 as [_ [H4 _]]; destruct H5 as [_ [_ H5]];
+      pose proof (proj1 (H1 eq_refl) eq_refl);
+      pose proof (proj1 (proj2 (H2 eq_refl)) eq_refl);
+      pose proof (proj1 (proj2 (proj2 (H3 eq_refl))) eq_refl);
+      pose proof (proj2 (proj2 (proj2 (H4 eq_refl))) eq_refl);
+      pose proof (H5 eq_refl eq_refl); subst a b c d e
+  end.
+  match goal with
+  | Hp : exists _, _ /\ lookup_N _ ?p = Some (FC_func_native _ _ parse_code),
+    Hc : exists _, _ /\ lookup_N _ ?c = Some (FC_func_native _ _ copy_code),
+    Hh : exists _, _ /\ lookup_N _ ?h = Some (FC_func_native _ _ head_code),
+    Hs : exists _, _ /\ lookup_N _ ?t = Some (FC_func_native _ _ start_code) |- _ =>
+      destruct Hs as [ts [Hts Hs]]; cbn in Hts; injection Hts as <-;
+      exists p, c, h, t; split; [exact Hfuncs | exact Hs]
+  end.
+Qed.
+
 (* root's witness store from Root.v, extended with head's functions at
-   witness_at 0 to 3 and a stand-in for root_host.fail at witness_at 4. *)
+   witness_at 0 to 3. head's exit import is root's exit. *)
 Definition witness_head_inst :=
-  Build_moduleinst [read_type; write_type; arg_byte_type; start_type]
-    [witness_read; witness_write; witness_count; witness_byte; witness_at 4;
+  Build_moduleinst [read_type; write_type; arg_byte_type; exit_type; start_type]
+    [witness_read; witness_write; witness_count; witness_byte; witness_exit;
      witness_at 0; witness_at 1; witness_at 2; witness_at 3] [] [] [] [] [] [].
 
 Definition witness_head_store : store_record :=
@@ -741,7 +787,6 @@ Definition witness_head_store : store_record :=
     [FC_func_native read_type witness_head_inst parse_code;
      FC_func_native write_type witness_head_inst copy_code;
      FC_func_native read_type witness_head_inst head_code;
-     FC_func_native start_type witness_head_inst start_code;
      FC_func_native start_type witness_head_inst start_code].
 
 Lemma head_is_linkable : head_linkable root_module head_module.
@@ -754,16 +799,36 @@ Proof.
   split; [| split; [exact Hread | split; [exact Hwrite | split; [exact Hcount |
     split; [exact Hbyte |]]]]].
   - split; [reflexivity |].
-    exists [witness_read; witness_write; witness_count; witness_byte; witness_at 4],
+    exists [witness_read; witness_write; witness_count; witness_byte; witness_exit],
       [witness_at 0; witness_at 1; witness_at 2; witness_at 3].
     split; [reflexivity |]. split.
     + repeat apply Forall2_cons; try apply Forall2_nil;
         (split; [eexists; reflexivity |]).
-      all: try (intro Hmodule; vm_compute in Hmodule; discriminate).
-      1-4: intros _; repeat split; intro Hname;
+      1-5: intros _; repeat split; intro Hname;
         solve [reflexivity | vm_compute in Hname; discriminate].
     + repeat apply Forall2_cons; try apply Forall2_nil; eexists; split; reflexivity.
   - exists 7%N. split; [left; reflexivity | reflexivity].
+Qed.
+
+Lemma head_is_exit_linkable : head_exit_linkable root_module head_module.
+Proof.
+  destruct witness_exports as [Hread [Hwrite [Hcount Hbyte]]].
+  exists witness_head_store, witness_inst, witness_head_inst,
+    witness_adapter_read, witness_adapter_write, witness_adapter_count, witness_adapter_byte,
+    witness_read, witness_write, witness_count, witness_byte, witness_exit, (witness_at 3).
+  split; [apply witness_linked |].
+  split; [| split; [exact Hread | split; [exact Hwrite | split; [exact Hcount |
+    split; [exact Hbyte | split; [exact witness_exit_export |]]]]]].
+  - split; [reflexivity |].
+    exists [witness_read; witness_write; witness_count; witness_byte; witness_exit],
+      [witness_at 0; witness_at 1; witness_at 2; witness_at 3].
+    split; [reflexivity |]. split.
+    + repeat apply Forall2_cons; try apply Forall2_nil;
+        (split; [eexists; reflexivity |]); split.
+      1-10: intros _; repeat split; intro Hname;
+        solve [reflexivity | vm_compute in Hname; discriminate].
+    + repeat apply Forall2_cons; try apply Forall2_nil; eexists; split; reflexivity.
+  - exists 8%N. split; [right; left; reflexivity | reflexivity].
 Qed.
 
 End Linking.
@@ -785,9 +850,9 @@ Hypothesis Hlinked : forall q, ready q ->
   head_linked root_module head_module root_inst head_inst ar aw ac ab rr rw rc rb q.
 Hypothesis Hmodel : host_model stdin stdout args ar aw ac ab ready.
 Hypothesis Haddr : addressable args.
-Variables (fail_at parse_at copy_at head_at start_at : funcaddr).
+Variables (exit_at parse_at copy_at head_at start_at : funcaddr).
 Hypothesis Hfuncs :
-  inst_funcs head_inst = [rr; rw; rc; rb; fail_at; parse_at; copy_at; head_at; start_at].
+  inst_funcs head_inst = [rr; rw; rc; rb; exit_at; parse_at; copy_at; head_at; start_at].
 
 Lemma code_at q :
   ready q ->
@@ -1362,3 +1427,47 @@ Proof.
 Qed.
 
 Print Assumptions lines_accepted.
+
+(** * head.exit *)
+
+Lemma head_exit_proof {hfc : host_function_class} {memory : BlockUpdateMemory}
+    (runtime : @host hfc memory) :
+  @exits_with_status hfc memory runtime root_module head_module.
+Proof.
+  intros stdin stdout args ready root_inst head_inst ar aw ac ab rr rw rc rb re entry
+    Hr Hw Hc Hb He Hentry Hlinked Hmodel Haddr q Hq failed Hfailed.
+  (* head.exit's linking includes head.lines' linking. *)
+  assert (Hlines : forall q, ready q ->
+    head_linked root_module head_module root_inst head_inst ar aw ac ab rr rw rc rb q).
+  { intros q0 Hq0. destruct (Hlinked q0 Hq0) as [Hroot Hhead]. split; [exact Hroot |].
+    eapply linked_weaken; [| exact Hhead]. intros ? ? ? H. exact (proj1 H). }
+  destruct (Hlinked q Hq) as [_ Hhead].
+  destruct (head_exit_shape _ _ _ _ _ _ _ Hhead) as (p & c & h & t & Hf & Hstart).
+  pose proof (head_export_start _ _ Hentry) as Ht. rewrite Hf in Ht. cbn in Ht.
+  injection Ht as Ht. subst entry.
+  assert (Hrun : lookup_N (inst_funcs head_inst) 7%N = Some h) by (rewrite Hf; reflexivity).
+  assert (Hexit : lookup_N (inst_funcs head_inst) 4%N = Some re) by (rewrite Hf; reflexivity).
+  destruct failed.
+  - edestruct (head_usage stdin stdout args ready root_inst head_inst ar aw ac ab rr rw rc rb)
+      as [q1 [Hcall Hout]]; try eassumption.
+    exists q1. split; [rewrite Hout, List.app_nil_r; reflexivity |].
+    intros q' final Hend Hend_run caller.
+    exact (launch _ _ _ _ _ _ caller head_inst t h re 4%N 7%N 4%N (i32 1) final
+      Hstart Hrun Hexit Hcall Hend Hend_run).
+  - destruct Hfailed as [n [Hcount Hn]].
+    edestruct (head_valid stdin stdout args ready root_inst head_inst ar aw ac ab rr rw rc rb)
+      as [q1 [Hcall Hout]]; try eassumption.
+    exists q1. split; [rewrite Hcount; exact Hout |].
+    intros q' final Hend Hend_run caller.
+    exact (launch _ _ _ _ _ _ caller head_inst t h re 4%N 7%N 4%N (i32 0) final
+      Hstart Hrun Hexit Hcall Hend Hend_run).
+Qed.
+
+Theorem exit_status_accepted : HeadContract.exit_status root_bytes head_bytes.
+Proof.
+  exists root_module, head_module.
+  split; [exact root_decodes | split; [exact head_decodes |]].
+  intros hfc memory runtime. split; [exact head_is_exit_linkable | exact (head_exit_proof runtime)].
+Qed.
+
+Print Assumptions exit_status_accepted.

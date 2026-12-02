@@ -40,7 +40,7 @@ Other argument lists are outside the theorem. They include `-nN`, `--lines`, fil
 
 What the statement leaves unconstrained, a proof can't rely on:
 
-- Imports other than the four `root` imports, such as `root_host.fail` for the command shim, are linked to arbitrary addresses, so `head` mustn't call them.
+- Imports other than the four `root` imports, such as `root.exit`, which only `_start` calls, are linked to arbitrary addresses for this milestone, so `head` mustn't call them.
 - Tables, memories and globals are arbitrary, so `head` must keep its state in locals.
 - How the host state represents stdin and stdout, and which host states are reachable, are arbitrary.
 
@@ -66,7 +66,7 @@ Together with `root.exit`, this covers the run from head's entry point to the st
 
 ## Checked by fixtures, not by the theorem
 
-- The `_start` shim that calls `head` and maps status 1 to the error exit through `root_host.fail`, until `head.exit` is proved. Each [fixture](fixtures.json)'s `exitStatus` is the status `_start` passes to `exit`.
+- Each [fixture](fixtures.json)'s `exitStatus` is the status `_start` passes to root's `exit`, as the process exit status the Preview 1 adapter reports.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`, including how it passes argv.
 - GNU's message on stderr for a usage error. The theorem and fixtures check only the exit status and stdout.
 

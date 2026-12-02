@@ -3,7 +3,7 @@
   (import "root" "write_byte" (func $write (param i32) (result i32)))
   (import "root" "arg_count" (func $count (result i32)))
   (import "root" "arg_byte" (func $arg (param i32 i32) (result i32)))
-  (import "root_host" "fail" (func $fail))
+  (import "root" "exit" (func $exit (param i32)))
 
   ;; The line count the arguments give, or -1 for an argument list outside
   ;; `-n DIGITS`. Counts from 2^31 up saturate near 2^31.
@@ -100,5 +100,7 @@
       call $copy
     end)
 
-  (func (export "_start") call $head if call $fail unreachable end)
+  ;; Ends through root.exit with head's status: 0, or 1 for a usage error
+  ;; or an I/O failure.
+  (func (export "_start") call $head call $exit)
 )

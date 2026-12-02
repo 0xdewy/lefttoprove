@@ -1,6 +1,6 @@
 # head line-count milestone
 
-The first `head` milestone is stdin-only `head -n N`, with the count read from argv through the [root byte I/O layer](../root/README.md). `head.wat` imports `arg_count`, `arg_byte`, `read_byte` and `write_byte` from `root` and uses the adapter's process exit on a usage error. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `Root.v` from `targets/root` without changing them.
+The first `head` milestone is stdin-only `head -n N`, with the count read from argv through the [root byte I/O layer](../root/README.md). `head.wat` imports `arg_count`, `arg_byte`, `read_byte` and `write_byte` from `root`, and its `_start` reports head's status through root's `exit`. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `Root.v` from `targets/root` without changing them.
 
 ## Run stdin-only head
 
@@ -36,4 +36,6 @@ The proof checks that WasmCert decodes `head.wasm` and that the linked instance 
 
 The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
 
-The fixtures in [fixtures.json](fixtures.json) cover the `_start` shim and the Preview 1 adapter, which the theorem doesn't. The machine-checked boundary ends at `head`'s returned status. Read and write errors, and proof that every execution returns, are open for a later milestone.
+`_start` is `call $head; call $exit`. The head.exit proof applies `launch` from `Root.v` to it, with the `head` results above, so `_start` calls root's `exit` once with status 0 or 1 and ends as that call ends. With root.exit, the machine-checked boundary reaches the status the host adapter receives.
+
+The fixtures in [fixtures.json](fixtures.json) cover the Preview 1 adapter, which the theorems don't. Read and write errors, and proof that every execution returns, are open for a later milestone.
