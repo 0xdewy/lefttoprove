@@ -1,5 +1,6 @@
 From Stdlib Require Import List NArith ZArith Strings.Byte Strings.String.
 From Wasm Require Import datatypes operations opsem binary_format_parser.
+From Specs Require RootContract.
 Import ListNotations.
 
 (* The uniq milestone: stdin-only `uniq` with no options, reading through
@@ -150,6 +151,13 @@ Definition uniq_imports (root_read root_write : funcaddr)
   (import_name = byte_name "read_byte" -> address = root_read) /\
   (import_name = byte_name "write_byte" -> address = root_write).
 
+(* The uniq.exit milestone's imports: also root.exit is root's exit export.
+   root_host.fail is no longer needed. *)
+Definition uniq_exit_imports (root_read root_write root_exit : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  uniq_imports root_read root_write module_name import_name address /\
+  (module_name = byte_name "root" -> import_name = byte_name "exit" -> address = root_exit).
+
 Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
         {runtime : @host hfc memory}.
@@ -271,6 +279,88 @@ Definition linkable (root_m uniq_m : module) : Prop :=
     exported root_m root_inst "write_byte" root_write /\
     exported uniq_m uniq_inst "uniq" entry.
 
+(* The uniq.exit host model: `stdio_host` with one more answer. At the end
+   of stdin a read returns -1, or -2 when `read_fails` holds, and consumes
+   nothing. No call changes `read_fails`. Write errors are outside this
+   milestone. *)
+Definition failing_stdio_host (stdin stdout : host_state -> list Byte.byte)
+    (read_fails : host_state -> bool)
+    (ready : machine -> Prop) (adapter_read adapter_write : funcaddr)
+    (own : list memaddr) : Prop :=
+  (forall h s s', ready (h, s) -> own_write own s s' -> ready (h, s')) /\
+  (forall q, ready q ->
+    exists q', ready q' /\
+      stdin (fst q') = tl (stdin (fst q)) /\
+      read_fails (fst q') = read_fails (fst q) /\
+      stdout (fst q') = stdout (fst q) /\
+      keeps own (snd q) (snd q') /\
+      forall f,
+        reduce_trans (fst q, snd q, f, invocation adapter_read [])
+                     (fst q', snd q', f,
+                      [v_to_e (word (match stdin (fst q) with
+                                     | [] => if read_fails (fst q) then -2 else -1
+                                     | _ => next_read (stdin (fst q))
+                                     end))])) /\
+  (forall q b, ready q ->
+    exists q', ready q' /\
+      stdin (fst q') = stdin (fst q) /\
+      read_fails (fst q') = read_fails (fst q) /\
+      stdout (fst q') = stdout (fst q) ++ [b] /\
+      keeps own (snd q) (snd q') /\
+      forall f,
+        reduce_trans (fst q, snd q, f, invocation adapter_write [byte_value b])
+                     (fst q', snd q', f, [v_to_e (word 0)])).
+
+(* For every host meeting the model, and every linking of root and uniq
+   that the host preserves, calling uniq's `_start` from any ready state
+   whose stdin lines are each shorter than `line_bound` writes exactly
+   `uniq_output stdin`, then calls root's exit export once: with 0 at end
+   of input and with 1 when the read past the last byte fails, which is
+   RootContract.command_status of whether it failed. Whatever that exit
+   call does from the state after the output, returning with no values or
+   trapping (RootContract.exit_end), `_start` ends the same way, between
+   the same states. *)
+Definition dedups_with_status (root_m uniq_m : module) : Prop :=
+  forall (stdin stdout : host_state -> list Byte.byte) read_fails (ready : machine -> Prop)
+         (root_inst uniq_inst : moduleinst)
+         (adapter_read adapter_write root_read root_write root_exit entry : funcaddr),
+    failing_stdio_host stdin stdout read_fails ready adapter_read adapter_write
+      (inst_mems uniq_inst) ->
+    (forall q, ready q ->
+       linked (snd q) root_m root_inst (root_imports adapter_read adapter_write) /\
+       linked (snd q) uniq_m uniq_inst (uniq_exit_imports root_read root_write root_exit)) ->
+    exported root_m root_inst "read_byte" root_read ->
+    exported root_m root_inst "write_byte" root_write ->
+    exported root_m root_inst "exit" root_exit ->
+    exported uniq_m uniq_inst "_start" entry ->
+    forall q,
+      ready q ->
+      Forall (fun line => List.length line < line_bound) (lines (stdin (fst q))) ->
+      exists mid,
+        stdout (fst mid) = stdout (fst q) ++ uniq_output (stdin (fst q)) /\
+        forall q' final,
+          RootContract.exit_end final ->
+          (forall f, reduce_trans (fst mid, snd mid, f,
+                                   invocation root_exit
+                                     [word (RootContract.command_status (read_fails (fst q)))])
+                                  (fst q', snd q', f, final)) ->
+          forall f,
+            reduce_trans (fst q, snd q, f, invocation entry [])
+                         (fst q', snd q', f, final).
+
+(* Non-vacuity for uniq.exit: some store links both modules as
+   `dedups_with_status` assumes, with root's read_byte, write_byte and exit
+   and uniq's `_start` exported. *)
+Definition exit_linkable (root_m uniq_m : module) : Prop :=
+  exists (s : store_record) (root_inst uniq_inst : moduleinst)
+         (adapter_read adapter_write root_read root_write root_exit entry : funcaddr),
+    linked s root_m root_inst (root_imports adapter_read adapter_write) /\
+    linked s uniq_m uniq_inst (uniq_exit_imports root_read root_write root_exit) /\
+    exported root_m root_inst "read_byte" root_read /\
+    exported root_m root_inst "write_byte" root_write /\
+    exported root_m root_inst "exit" root_exit /\
+    exported uniq_m uniq_inst "_start" entry.
+
 End Execution.
 
 (* The accepted statement. root_bytes and uniq_bytes are the assembled
@@ -287,10 +377,24 @@ Definition adjacent (root_bytes uniq_bytes : list Byte.byte) : Prop :=
       @linkable hfc memory root_m uniq_m /\
       @dedups_stdin hfc memory runtime root_m uniq_m.
 
+(* The uniq.exit milestone: `_start` writes uniq's output and ends through
+   root.exit with uniq's status. The proof is checked against this type
+   exactly:
+
+     Theorem exit_status_accepted : UniqContract.exit_status root_bytes uniq_bytes. *)
+Definition exit_status (root_bytes uniq_bytes : list Byte.byte) : Prop :=
+  exists root_m uniq_m,
+    run_parse_module root_bytes = Some root_m /\
+    run_parse_module uniq_bytes = Some uniq_m /\
+    forall (hfc : host_function_class) (memory : BlockUpdateMemory)
+           (runtime : @host hfc memory),
+      @exit_linkable hfc memory root_m uniq_m /\
+      @dedups_with_status hfc memory runtime root_m uniq_m.
+
 (* uniq's headline: the conjunction of its milestones, in the order
    milestones.json lists them. The acceptance check requires this shape, and
    accepts uniq once every milestone's theorem is checked. A scope pull
    request adds a milestone by defining its statement above, adding it here
    and registering it in milestones.json. Proved milestones stay checked. *)
 Definition accepted (root_bytes uniq_bytes : list Byte.byte) : Prop :=
-  adjacent root_bytes uniq_bytes.
+  adjacent root_bytes uniq_bytes /\ exit_status root_bytes uniq_bytes.

@@ -38,14 +38,35 @@ A proof can't rely on these:
 
 Reading and writing one byte per call through root makes every split of the input into reads, and every split of the output into writes, the same, so the chunking obligation holds trivially for this milestone.
 
+## Second milestone: exit status through root (uniq.exit)
+
+uniq's `_start` writes its output and then ends through [root's `exit`](../root/SPEC.md). It reports a read error with status 1, as GNU uniq does. Today a read error traps and Wasmtime exits with 134. The milestone is proved when this theorem replays, with exactly this type:
+
+```coq
+Theorem exit_status_accepted : UniqContract.exit_status root_bytes uniq_bytes.
+```
+
+It says:
+
+- **Interface.** `uniq.wasm` exports `_start` and imports `root.exit` as well as `root.read_byte` and `root.write_byte`. It no longer needs `root_host.fail`.
+- **Linking.** As for `uniq`, with uniq's `root.exit` import bound to root's `exit` export (`uniq_exit_imports`).
+- **Host** (`failing_stdio_host`). `stdio_host` with a flag `read_fails`. At the end of stdin a read returns -1, or -2 when `read_fails` holds. Writes succeed. Write errors are outside this milestone.
+- **Result** (`dedups_with_status`). From any ready state whose stdin lines are each shorter than `line_bound`, `_start` writes exactly `uniq_output` of all of stdin, then calls root's `exit` once with `RootContract.command_status read_fails`. That's 0 at end of input and 1 after a read error. Whatever that call does, returning with no values or trapping, `_start` ends the same way, between the same states.
+- **Non-vacuity** (`exit_linkable`).
+
+After a read error, the output is still `uniq_output` of the bytes delivered before it, including the pending last line. That's my reading of GNU coreutils' `check_file`, which writes the pending line before it reports the error. The [read-error fixture](fixtures.json) measures only the empty case: with a directory as stdin, GNU uniq 9.1 writes nothing and exits with 1.
+
+It requires `uniq.adjacent` and `root.exit`.
+
 ## Checked by fixtures, not by the theorem
 
 - The `_start` entry point that runs `uniq` as a command.
-- Nothing checks read and write errors or the error exit yet. There's no fixture for them, and a read error traps (Wasmtime exits with 134) instead of exiting with 1. The `uniq.exit` milestone (#33) scopes this.
+- Until `uniq.exit` is proved, a read error traps (Wasmtime exits with 134). The [read-error fixture](fixtures.json) records the exit status 1 that `uniq.exit` requires.
+- Write errors. GNU uniq exits with 1. The current shim calls `root_host.fail`.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 
 The output must match the pinned GNU reference on the [fixtures](https://lefttoprove.com/bundles/uniq.json).
 
 ## Boundaries
 
-The milestone proves that a returning execution exists with the right output, under a host that always answers reads and accepts writes. It doesn't prove that every execution behaves this way, or anything about hosts that fail reads or writes, or lines of 2^20 bytes or more. These are open for a later milestone, as are options such as `-c`, `-d` and `-u`.
+The milestone proves that a returning execution exists with the right output, under a host that always answers reads and accepts writes. It doesn't prove that every execution behaves this way, or anything about hosts that fail writes (`uniq.exit` adds a read error at the end of the delivered bytes), or lines of 2^20 bytes or more. These are open for a later milestone, as are options such as `-c`, `-d` and `-u`.

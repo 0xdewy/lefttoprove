@@ -26,5 +26,13 @@
     "stdinHex": "610a61",
     "stdoutHex": "610a",
     "exitStatus": 0
+  },
+  {
+    "name": "read error after no bytes",
+    "args": [],
+    "milestone": "uniq.exit",
+    "stdin": "a directory, so the first read fails",
+    "stdoutHex": "",
+    "exitStatus": 1
   }
 ]
