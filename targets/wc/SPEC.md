@@ -23,7 +23,7 @@ Theorem count_accepted : WcContract.count root_bytes wc_bytes.
 
 What the statement leaves unconstrained, a proof can't rely on:
 
-- Imports other than `root.read_byte`, such as `root.write_byte` and `root_host.fail` for the command shim, are linked to functions of the declared type at otherwise unconstrained addresses, so `count` mustn't call them.
+- Imports other than `root.read_byte`, such as `root.write_byte` and `root.exit`, are linked to functions of the declared type at otherwise unconstrained addresses, so `count` mustn't call them.
 - Tables, memories and globals are arbitrary, so `count` must keep its state in locals. Byte-at-a-time counting needs nothing else.
 - The bound is fixed at 2^32, the range of the unsigned `i32` results. A submission can't pick a smaller one.
 
@@ -31,7 +31,7 @@ Reading one byte per call through root makes every split of the input into reads
 
 ## Second milestone: report and exit status through root (wc.exit)
 
-wc's `_start` writes its report and then ends through [root's `exit`](../root/SPEC.md), reporting read errors with status 1 as GNU wc does. Today a read error traps and Wasmtime exits with 134. The milestone is proved when this theorem replays, with exactly this type:
+wc's `_start` writes its report and then ends through [root's `exit`](../root/SPEC.md), reporting read errors with status 1 as GNU wc does. The milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
 Theorem exit_status_accepted : WcContract.exit_status root_bytes wc_bytes.
@@ -39,7 +39,7 @@ Theorem exit_status_accepted : WcContract.exit_status root_bytes wc_bytes.
 
 It says:
 
-- **Interface.** `wc.wasm` exports `_start` and imports `root.read_byte`, `root.write_byte` and `root.exit`. It no longer needs `root_host.fail`.
+- **Interface.** `wc.wasm` exports `_start` and imports `root.read_byte`, `root.write_byte` and `root.exit`.
 - **Linking.** root's `root_host.read_byte` and `root_host.write_byte` are bound to the adapter's functions (`root_io_imports`). wc's three `root` imports are bound to root's exports (`wc_exit_imports`).
 - **Host** (`report_host`). Any views of the host state as stdin and stdout, and a flag `read_fails`. From a ready state, a read returns and consumes the next stdin byte. At the end of stdin it returns -1, or -2 when `read_fails` holds. A write of any byte succeeds and appends it to stdout. Write failures are outside this milestone.
 - **Result** (`reports_with_status`). From any ready state whose stdin is shorter than 2^32 bytes, `_start` writes `report` of all of stdin, then calls root's `exit` once with `RootContract.command_status read_fails`. That's 0 at end of input and 1 after a read error. Whatever that call does, returning with no values or trapping, `_start` ends the same way, between the same states.
@@ -52,11 +52,10 @@ It requires `wc.count` and `root.exit`. With `root.exit`, this covers the run fr
 
 ## Checked by fixtures, not by the theorem
 
-- Until `wc.exit` is proved: the `_start` shim that calls `count`, renders the two fields as `"%7d %7d\n"` and writes them through `root.write_byte`. A read error still traps (Wasmtime exits with 134). The [read-error fixture](fixtures.json) records the GNU behaviour `wc.exit` requires: the report, then exit status 1.
-- Write errors. GNU wc exits with 1. The current shim calls `root_host.fail`.
+- Write errors. When `root.write_byte` reports a failure, wc calls `root.exit` with 1, as GNU wc exits with 1. The theorem's host never fails a write.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 
-The rendered output must match the pinned GNU reference on the [fixtures](https://lefttoprove.com/bundles/wc.json). `wc.exit` puts the rendering in the theorem.
+The rendered output must match the pinned GNU reference on the [fixtures](https://lefttoprove.com/bundles/wc.json). The theorem also fixes the rendering, and the [read-error fixture](fixtures.json) checks the report and exit status 1 against GNU wc.
 
 ## Boundaries
 

@@ -1,46 +1,50 @@
 (module
   (import "root" "read_byte" (func $read (result i32)))
   (import "root" "write_byte" (func $write (param i32) (result i32)))
-  (import "root_host" "fail" (func $fail))
+  (import "root" "exit" (func $exit (param i32)))
 
-  ;; Count LF bytes and all bytes on stdin. The counters live in locals,
-  ;; so count depends only on root.read_byte. A read error traps.
-  (func $count (export "count") (result i32 i32)
+  ;; Count LF bytes and all bytes on stdin, up to the end of input or a read
+  ;; error. The counters live in locals, so tally depends only on
+  ;; root.read_byte. Returns the line count, the byte count and wc's exit
+  ;; status: 0 at end of input (-1), 1 after a read error (-2).
+  (func $tally (result i32 i32 i32)
     (local $lines i32) (local $bytes i32) (local $byte i32)
-    (block $eof
-      (block $error
-        (loop $next
-          call $read
-          local.set $byte
-          local.get $byte
-          i32.const -1
-          i32.eq
-          br_if $eof
-          local.get $byte
-          i32.const 255
-          i32.gt_u
-          br_if $error
-          local.get $lines
-          local.get $byte
-          i32.const 10
-          i32.eq
-          i32.add
-          local.set $lines
-          local.get $bytes
-          i32.const 1
-          i32.add
-          local.set $bytes
-          br $next))
-      unreachable)
+    (block $done
+      (loop $next
+        call $read
+        local.set $byte
+        local.get $byte
+        i32.const 255
+        i32.gt_u
+        br_if $done
+        local.get $lines
+        local.get $byte
+        i32.const 10
+        i32.eq
+        i32.add
+        local.set $lines
+        local.get $bytes
+        i32.const 1
+        i32.add
+        local.set $bytes
+        br $next))
     local.get $lines
-    local.get $bytes)
+    local.get $bytes
+    local.get $byte
+    i32.const -1
+    i32.ne)
+
+  (func $count (export "count") (result i32 i32)
+    call $tally
+    drop)
 
   ;; Write one byte, or exit with status 1 if root reports a write error.
   (func $emit (param $byte i32)
     local.get $byte
     call $write
     if
-      call $fail
+      i32.const 1
+      call $exit
       unreachable
     end)
 
@@ -86,9 +90,10 @@
     i32.add
     call $emit)
 
-  ;; Print "%7d %7d\n" with the line and byte counts.
-  (func (export "_start") (local $bytes i32)
-    call $count
+  ;; Print "%7d %7d\n" with the line and byte counts, and return the status.
+  (func $report (result i32) (local $bytes i32) (local $status i32)
+    call $tally
+    local.set $status
     local.set $bytes
     i32.const 7
     call $field
@@ -98,5 +103,11 @@
     i32.const 7
     call $field
     i32.const 10
-    call $emit)
+    call $emit
+    local.get $status)
+
+  ;; Report, then exit with the status.
+  (func (export "_start")
+    call $report
+    call $exit)
 )
