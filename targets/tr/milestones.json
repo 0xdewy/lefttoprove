@@ -1,0 +1,12 @@
+{
+  "milestones": [
+    {
+      "id": "tr.translate",
+      "title": "Literal ASCII byte translation",
+      "summary": "_start reads equal-length nonempty literal ASCII sets SET1 (without duplicates) and SET2 from argv, translates each stdin byte in SET1 to the corresponding byte in SET2 while preserving all other bytes and byte order, and exits with status 0 through root.exit.",
+      "statement": "translate_stream",
+      "theorem": "translate_accepted",
+      "requires": ["root.io", "root.exit"]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+[
+  {
+    "name": "empty input",
+    "args": [
+      "abc",
+      "xyz"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "",
+    "exitStatus": 0
+  },
+  {
+    "name": "basic map",
+    "args": [
+      "abc",
+      "xyz"
+    ],
+    "stdinHex": "636162210a",
+    "stdoutHex": "7a7879210a",
+    "exitStatus": 0
+  },
+  {
+    "name": "identity map",
+    "args": [
+      "ab",
+      "ab"
+    ],
+    "stdinHex": "616262610a",
+    "stdoutHex": "616262610a",
+    "exitStatus": 0
+  },
+  {
+    "name": "many to one",
+    "args": [
+      "aeiou",
+      "xxxxx"
+    ],
+    "stdinHex": "68656c6c6f20776f726c640a",
+    "stdoutHex": "68786c6c78207778726c640a",
+    "exitStatus": 0
+  },
+  {
+    "name": "bytes outside sets",
+    "args": [
+      "az",
+      "ZA"
+    ],
+    "stdinHex": "61307a00ff0a",
+    "stdoutHex": "5a304100ff0a",
+    "exitStatus": 0
+  },
+  {
+    "name": "single byte map",
+    "args": [
+      "a",
+      "b"
+    ],
+    "stdinHex": "62616e616e610a",
+    "stdoutHex": "62626e626e620a",
+    "exitStatus": 0
+  },
+  {
+    "name": "swap two bytes",
+    "args": [
+      "ab",
+      "ba"
+    ],
+    "stdinHex": "6161626263630a",
+    "stdoutHex": "6262616163630a",
+    "exitStatus": 0
+  },
+  {
+    "name": "digits to letters",
+    "args": [
+      "0123456789",
+      "abcdefghij"
+    ],
+    "stdinHex": "3930350a",
+    "stdoutHex": "6a61660a",
+    "exitStatus": 0
+  },
+  {
+    "name": "all allowed ascii literals",
+    "args": [
+      "\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f !\"#$%&'()*+,./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz{|}~\u007f",
+      "\u007f~}|{zyxwvutsrqponmlkjihgfedcba`_^ZYXWVUTSRQPONMLKJIHGFEDCBA@?>=<;:9876543210/.,+*)('&%$#\"! \u001f\u001e\u001d\u001c\u001b\u001a\u0019\u0018\u0017\u0016\u0015\u0014\u0013\u0012\u0011\u0010\u000f\u000e\r\f\u000b\n\t\b\u0007\u0006\u0005\u0004\u0003\u0002\u0001"
+    ],
+    "stdinHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f002d5b5c5d80ff",
+    "stdoutHex": "7f7e7d7c7b7a797877767574737271706f6e6d6c6b6a696867666564636261605f5e5a595857565554535251504f4e4d4c4b4a494847464544434241403f3e3d3c3b3a393837363534333231302f2e2c2b2a292827262524232221201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a090807060504030201002d5b5c5d80ff",
+    "exitStatus": 0
+  }
+]
