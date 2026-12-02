@@ -1,0 +1,12 @@
+{
+  "milestones": [
+    {
+      "id": "seq.range",
+      "title": "Bounded integer sequence",
+      "summary": "_start reads two nonnegative decimal integers FIRST and LAST below 2^31 from argv, writes the canonical decimal representation of each integer from FIRST to LAST inclusive one per line (or nothing when FIRST > LAST), preserves stdin, and exits with status 0 through root.exit.",
+      "statement": "range",
+      "theorem": "range_accepted",
+      "requires": ["root.io", "root.exit"]
+    }
+  ]
+}

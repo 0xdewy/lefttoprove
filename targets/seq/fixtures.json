@@ -1,0 +1,92 @@
+[
+  {
+    "name": "single value",
+    "args": [
+      "1",
+      "1"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "310a",
+    "exitStatus": 0
+  },
+  {
+    "name": "zero to zero",
+    "args": [
+      "0",
+      "0"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "300a",
+    "exitStatus": 0
+  },
+  {
+    "name": "zero to three",
+    "args": [
+      "0",
+      "3"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "300a310a320a330a",
+    "exitStatus": 0
+  },
+  {
+    "name": "simple range",
+    "args": [
+      "3",
+      "6"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "330a340a350a360a",
+    "exitStatus": 0
+  },
+  {
+    "name": "reversed bounds",
+    "args": [
+      "5",
+      "2"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "",
+    "exitStatus": 0
+  },
+  {
+    "name": "leading zeros",
+    "args": [
+      "007",
+      "010"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "370a380a390a31300a",
+    "exitStatus": 0
+  },
+  {
+    "name": "power of ten boundary",
+    "args": [
+      "8",
+      "12"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "380a390a31300a31310a31320a",
+    "exitStatus": 0
+  },
+  {
+    "name": "hundred boundary",
+    "args": [
+      "99",
+      "101"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "39390a3130300a3130310a",
+    "exitStatus": 0
+  },
+  {
+    "name": "large values",
+    "args": [
+      "999999",
+      "1000001"
+    ],
+    "stdinHex": "",
+    "stdoutHex": "3939393939390a313030303030300a313030303030310a",
+    "exitStatus": 0
+  }
+]
