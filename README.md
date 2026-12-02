@@ -85,6 +85,12 @@ its registered contract.
 main-branch replay bundles. For a fresh main-branch bundle, run
 **Recheck proofs** on `main` from the repository's Actions tab.
 
+Successful main replays also publish a public browser workspace under
+`rocq-workspace-<commit>` in [GitHub Releases](https://github.com/bloom-directory/lefttoprove/releases).
+The workspace contains the checked proof sources, browser dependencies, and
+Rocq byte definitions generated from the replay's Wasm. Its
+`workspace.json` records the revision, milestone files, and ZIP hash.
+
 ## Licence
 
 [Apache-2.0](LICENSE).
