@@ -24,7 +24,7 @@ Theorem copy_accepted : CatContract.copy root_bytes cat_bytes.
 
 What the statement leaves unconstrained, a proof can't rely on:
 
-- Imports other than `root.read_byte` and `root.write_byte`, such as `root_host.fail` for the command shim, are linked to arbitrary addresses, so `copy` mustn't call them.
+- Imports other than `root.read_byte` and `root.write_byte`, such as `root.exit`, which only `_start` calls, are linked to arbitrary addresses for this milestone, so `copy` mustn't call them.
 - Tables, memories and globals are arbitrary, so `copy` must keep its state in locals.
 - How the host state represents stdin and stdout, and which host states are reachable, are arbitrary.
 
@@ -49,12 +49,11 @@ Together with `root.exit`, which proves that root's `exit` passes the status to 
 
 ## Checked by fixtures, not by the theorem
 
-- The `_start` shim that calls `copy` and maps a failure to the error exit through `root_host.fail`, until `cat.exit` is proved.
 - How the Preview 1 adapter's `exit` reaches the process status. Statuses 0 and 1 reach Wasmtime unchanged ([root's fixtures](../root/fixtures.json)).
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 - Binary input, EOF and injected read and write errors under Wasmtime.
 
-The [reference traces](fixtures.json) and the [fixtures](https://lefttoprove.com/bundles/cat.json) pin the expected output and exit status. Each trace's `exitStatus` is the status `_start` passes to `exit`. The process fixture with a directory as stdin, so the first read fails, exits with 1, as it does today through `fail`.
+The [reference traces](fixtures.json) and the [fixtures](https://lefttoprove.com/bundles/cat.json) pin the expected output and exit status. Each trace's `exitStatus` is the status `_start` passes to `exit`. The process fixture with a directory as stdin, so the first read fails, exits with 1.
 
 ## Boundaries
 

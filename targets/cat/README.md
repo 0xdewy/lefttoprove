@@ -1,6 +1,6 @@
 # cat byte-copy milestone
 
-The first `cat` milestone is a no-argument, stdin-only copy built on the [root byte I/O layer](../root/README.md). `cat.wat` imports `read_byte` and `write_byte` from `root` and uses the adapter's process exit on error. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `Root.v` from `targets/root` without changing them.
+The first `cat` milestone is a no-argument, stdin-only copy built on the [root byte I/O layer](../root/README.md). `cat.wat` imports `read_byte`, `write_byte` and `exit` from `root`, and its `_start` reports copy's status through root's `exit`. It reuses `root.wat`, `wasi-p1.wat`, `Steps.v` and `Root.v` from `targets/root` without changing them.
 
 ## Run stdin-only cat
 
@@ -28,4 +28,6 @@ The script assembles and embeds `root.wasm` and `cat.wasm`, compiles both contra
 
 The replay uses WasmCert's experimental decoder and reports its upstream transitive assumptions, which include classical logic, functional extensionality and abstract SIMD functions. The proved bodies contain no SIMD, and the proofs introduce no local axioms.
 
-The Wasmtime checks cover the Preview 1 adapter, binary input, EOF, and injected read and write errors. The machine-checked boundary ends at `copy`'s returned status. The `_start` shim's mapping to process exit and the Preview 1 adapter's host behaviour are tested. The buffered profile and the full WASI 0.2 profile are still open.
+`_start` is `call $copy; call $exit`. `exit_status_accepted` proves `cat.exit`: it applies `launch` from `Root.v` to `_start`, with the copy trace above, so `_start` calls root's `exit` once with `copy_spec`'s status and ends as that call ends. With root.exit, the machine-checked boundary reaches the status the host adapter receives.
+
+The Wasmtime checks cover the Preview 1 adapter, binary input, EOF, and injected read and write errors. The Preview 1 adapter's host behaviour is tested, not proved. The buffered profile and the full WASI 0.2 profile are still open.

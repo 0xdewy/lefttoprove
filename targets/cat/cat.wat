@@ -1,7 +1,7 @@
 (module
   (import "root" "read_byte" (func $read (result i32)))
   (import "root" "write_byte" (func $write (param i32) (result i32)))
-  (import "root_host" "fail" (func $fail))
+  (import "root" "exit" (func $exit (param i32)))
 
   (func $copy (export "copy") (result i32) (local $byte i32)
     (block $done (result i32)
@@ -27,10 +27,9 @@
         br $next)
       unreachable))
 
+  ;; Ends through root.exit with copy's status: 0 at end of input, 1 after a
+  ;; read or write failure.
   (func (export "_start")
     call $copy
-    if
-      call $fail
-      unreachable
-    end)
+    call $exit)
 )

@@ -26,14 +26,14 @@ Definition copy_loop := BI_loop empty_block loop_body.
 Definition copy_body := [BI_block result_block [copy_loop; BI_unreachable]].
 Definition copy_code := Build_module_func 0%N [word_type] copy_body.
 Definition start_type := Tf [] [].
-Definition start_code :=
-  Build_module_func 2%N [] [BI_call 3%N; BI_if empty_block [BI_call 2%N; BI_unreachable] []].
+(* _start. Passes copy's status to root.exit. *)
+Definition start_code := Build_module_func 3%N [] [BI_call 3%N; BI_call 2%N].
 Definition cat_module :=
-  Build_module [read_type; write_type; start_type] [copy_code; start_code]
+  Build_module [read_type; write_type; exit_type; start_type] [copy_code; start_code]
     [] [] [] [] [] None
     [Build_module_import (byte_name "root") (byte_name "read_byte") (MID_func 0%N);
      Build_module_import (byte_name "root") (byte_name "write_byte") (MID_func 1%N);
-     Build_module_import (byte_name "root_host") (byte_name "fail") (MID_func 2%N)]
+     Build_module_import (byte_name "root") (byte_name "exit") (MID_func 2%N)]
     [Build_module_export (byte_name "copy") (MED_func 3%N);
      Build_module_export (byte_name "_start") (MED_func 4%N)].
 
@@ -69,8 +69,8 @@ Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
 
 Lemma cat_linked_shape (s : store_record) inst root_read root_write :
   linked s cat_module inst (cat_imports root_read root_write) ->
-  exists fail copy start,
-    inst_funcs inst = [root_read; root_write; fail; copy; start] /\
+  exists exit copy start,
+    inst_funcs inst = [root_read; root_write; exit; copy; start] /\
     lookup_N (s_funcs s) copy = Some (FC_func_native read_type inst copy_code).
 Proof.
   intros [_ [imports [own [Hfuncs [Himports Hown]]]]].
@@ -86,7 +86,7 @@ Proof.
   match goal with
   | H1 : exists _, _ /\ lookup_N _ ?c = Some (FC_func_native _ _ copy_code),
     H2 : exists _, _ /\ lookup_N _ ?t = Some (FC_func_native _ _ start_code),
-    H3 : (exists _, _) /\ cat_imports _ _ _ (byte_name "fail") ?x |- _ =>
+    H3 : (exists _, _) /\ cat_imports _ _ _ (byte_name "exit") ?x |- _ =>
       destruct H1 as [t1 [Ht1 Hc]]; cbn in Ht1; injection Ht1 as <-;
       exists x, c, t; split; assumption
   end.
@@ -102,17 +102,54 @@ Proof.
   - vm_compute in Heq. discriminate.
 Qed.
 
+Lemma cat_export_start inst entry :
+  exported cat_module inst "_start" entry ->
+  lookup_N (inst_funcs inst) 4%N = Some entry.
+Proof.
+  intros [index [Hin Hlookup]].
+  destruct Hin as [Heq | [Heq | []]].
+  - vm_compute in Heq. discriminate.
+  - injection Heq as <-. exact Hlookup.
+Qed.
+
+(* With cat.exit's linking, cat's exit import is root's exit and `_start`
+   holds start_code. *)
+Lemma cat_exit_shape (s : store_record) inst root_read root_write root_exit :
+  linked s cat_module inst (cat_exit_imports root_read root_write root_exit) ->
+  exists copy start,
+    inst_funcs inst = [root_read; root_write; root_exit; copy; start] /\
+    lookup_N (s_funcs s) start = Some (FC_func_native start_type inst start_code).
+Proof.
+  intros [_ [imports [own [Hfuncs [Himports Hown]]]]].
+  cbn [mod_imports mod_funcs cat_module] in Himports, Hown.
+  invert_forall2.
+  cbn [imp_module imp_name] in *.
+  match goal with
+  | H1 : (exists _, _) /\ cat_exit_imports _ _ _ _ (byte_name "read_byte") ?a,
+    H2 : (exists _, _) /\ cat_exit_imports _ _ _ _ (byte_name "write_byte") ?b,
+    H3 : (exists _, _) /\ cat_exit_imports _ _ _ _ (byte_name "exit") ?e |- _ =>
+      destruct H1 as [_ [H1 _]]; destruct H2 as [_ [H2 _]]; destruct H3 as [_ [_ H3]];
+      pose proof (proj1 (H1 eq_refl) eq_refl); pose proof (proj2 (H2 eq_refl) eq_refl);
+      pose proof (H3 eq_refl eq_refl); subst a b e
+  end.
+  match goal with
+  | H1 : exists _, _ /\ lookup_N _ ?c = Some (FC_func_native _ _ copy_code),
+    H2 : exists _, _ /\ lookup_N _ ?t = Some (FC_func_native _ _ start_code) |- _ =>
+      destruct H2 as [t2 [Ht2 Hs]]; cbn in Ht2; injection Ht2 as <-;
+      exists c, t; split; [exact Hfuncs | exact Hs]
+  end.
+Qed.
+
 (* root's witness store from Root.v, extended with cat's functions at
-   witness_at 0 and 1 and a stand-in for root_host.fail at witness_at 2. *)
+   witness_at 0 and 1. cat's exit import is root's exit. *)
 Definition witness_cat_inst :=
-  Build_moduleinst [read_type; write_type; start_type]
-    [witness_read; witness_write; witness_at 2; witness_at 0; witness_at 1]
+  Build_moduleinst [read_type; write_type; exit_type; start_type]
+    [witness_read; witness_write; witness_exit; witness_at 0; witness_at 1]
     [] [] [] [] [] [].
 
 Definition witness_cat_store : store_record :=
   witness_store_with
     [FC_func_native read_type witness_cat_inst copy_code;
-     FC_func_native start_type witness_cat_inst start_code;
      FC_func_native start_type witness_cat_inst start_code].
 
 Lemma cat_is_linkable : cat_linkable root_module cat_module.
@@ -125,7 +162,7 @@ Proof.
     intros module_name import_name address [Hrw _]. exact Hrw.
   - split; [| split; [exact Hread | split; [exact Hwrite |]]].
     + split; [reflexivity |].
-      exists [witness_read; witness_write; witness_at 2], [witness_at 0; witness_at 1]. split; [reflexivity |]. split.
+      exists [witness_read; witness_write; witness_exit], [witness_at 0; witness_at 1]. split; [reflexivity |]. split.
       * apply Forall2_cons;
           [split; [eexists; reflexivity | intros _; split; intro Hname;
             [reflexivity | vm_compute in Hname; discriminate]] |].
@@ -133,11 +170,35 @@ Proof.
           [split; [eexists; reflexivity | intros _; split; intro Hname;
             [vm_compute in Hname; discriminate | reflexivity]] |].
         apply Forall2_cons;
-          [split; [eexists; reflexivity | intro Hmodule; vm_compute in Hmodule; discriminate] |].
+          [split; [eexists; reflexivity | intros _; split; intro Hname;
+            vm_compute in Hname; discriminate] |].
         apply Forall2_nil.
       * apply Forall2_cons; [eexists; split; reflexivity |].
         apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
     + exists 3%N. split; [left; reflexivity | reflexivity].
+Qed.
+
+Lemma cat_is_exit_linkable : cat_exit_linkable root_module cat_module.
+Proof.
+  destruct witness_exports as [Hread [Hwrite _]].
+  exists witness_cat_store, witness_inst, witness_cat_inst,
+    witness_adapter_read, witness_adapter_write, witness_read, witness_write, witness_exit,
+    (witness_at 1).
+  split.
+  - eapply linked_weaken; [| apply witness_linked].
+    intros module_name import_name address [Hrw _]. exact Hrw.
+  - split; [| split; [exact Hread | split; [exact Hwrite |
+      split; [exact witness_exit_export |]]]].
+    + split; [reflexivity |].
+      exists [witness_read; witness_write; witness_exit], [witness_at 0; witness_at 1].
+      split; [reflexivity |]. split.
+      * repeat apply Forall2_cons; try apply Forall2_nil;
+          (split; [eexists; reflexivity |]); split.
+        1-6: intros _; repeat split; intro Hname;
+          solve [reflexivity | vm_compute in Hname; discriminate].
+      * apply Forall2_cons; [eexists; split; reflexivity |].
+        apply Forall2_cons; [eexists; split; reflexivity | apply Forall2_nil].
+    + exists 4%N. split; [right; left; reflexivity | reflexivity].
 Qed.
 
 End Linking.
@@ -536,7 +597,7 @@ Lemma cat_links (s : store_record) cat_inst root_read root_write entry :
 Proof.
   intros Hlinked Hexport.
   destruct (cat_linked_shape s cat_inst root_read root_write Hlinked)
-    as [fail [copy [start [Hfuncs Hcopy]]]].
+    as [exit [copy [start [Hfuncs Hcopy]]]].
   pose proof (cat_export_copy cat_inst entry Hexport) as Hentry.
   rewrite Hfuncs in Hentry |- *. injection Hentry as <-.
   split; [reflexivity | split; [reflexivity | exact Hcopy]].
@@ -578,3 +639,58 @@ Proof.
 Qed.
 
 Print Assumptions copy_accepted.
+
+(** * cat.exit *)
+
+(* A trace served under a stronger invariant is served under a weaker one. *)
+Lemma serves_weaken {hfc : host_function_class} {memory : BlockUpdateMemory}
+    {runtime : @host hfc memory} stdin stdout adapter_read adapter_write
+    (good good' : machine -> Prop) q reads writes q' :
+  (forall q0, good q0 -> good' q0) ->
+  serves stdin stdout adapter_read adapter_write good q reads writes q' ->
+  serves stdin stdout adapter_read adapter_write good' q reads writes q'.
+Proof.
+  intros Hgood Hserves. induction Hserves.
+  - eapply serves_end; eauto.
+  - eapply serves_read_error; eauto.
+  - eapply serves_write_error; eauto.
+  - eapply serves_byte; eauto.
+Qed.
+
+Lemma cat_exit_proof {hfc : host_function_class} {memory : BlockUpdateMemory}
+    (runtime : @host hfc memory) :
+  @exits_with_status hfc memory runtime root_module cat_module.
+Proof.
+  intros stdin stdout root_inst cat_inst adapter_read adapter_write root_read root_write root_exit
+    entry Hread_export Hwrite_export Hexit_export Hstart_export q reads writes mid Hserves.
+  destruct (serves_good _ _ _ _ _ _ _ _ _ Hserves) as [_ Hcat].
+  destruct (cat_exit_shape _ _ _ _ _ Hcat) as [copy [start [Hfuncs Hstart]]].
+  pose proof (cat_export_start _ _ Hstart_export) as Hentry.
+  rewrite Hfuncs in Hentry. cbn in Hentry. injection Hentry as Hentry. subst entry.
+  (* cat.exit's linking includes cat.copy's linking, so the copy trace applies. *)
+  assert (Hcopy_export : exported cat_module cat_inst "copy" copy)
+    by (exists 3%N; split; [left; reflexivity | rewrite Hfuncs; reflexivity]).
+  assert (Hcopy_serves : serves stdin stdout adapter_read adapter_write
+    (cat_linked root_module cat_module root_inst cat_inst
+       adapter_read adapter_write root_read root_write) q reads writes mid).
+  { eapply serves_weaken; [| exact Hserves].
+    intros q0 [Hroot Hcat0]. split; [exact Hroot |].
+    eapply linked_weaken; [| exact Hcat0]. intros ? ? ? H. exact (proj1 H). }
+  destruct (cat_copies_traces _ _ _ _ _ _ _ _ _ Hread_export Hwrite_export Hcopy_export
+    q reads writes mid Hcopy_serves) as [outcome [Hspec [Hcall _]]].
+  exists outcome. split; [exact Hspec |].
+  intros q' final Hend Hexit caller.
+  exact (launch _ _ _ _ _ _ caller cat_inst start copy root_exit 3%N 3%N 2%N
+    (i32 (status outcome)) final Hstart
+    ltac:(rewrite Hfuncs; reflexivity) ltac:(rewrite Hfuncs; reflexivity) Hcall Hend Hexit).
+Qed.
+
+Theorem exit_status_accepted : CatContract.exit_status root_bytes cat_bytes.
+Proof.
+  exists root_module, cat_module.
+  split; [exact root_decodes |]. split; [exact cat_decodes |].
+  intros hfc memory runtime.
+  split; [apply cat_is_exit_linkable | exact (cat_exit_proof runtime)].
+Qed.
+
+Print Assumptions exit_status_accepted.
