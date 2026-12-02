@@ -108,7 +108,7 @@ def main():
     obligation = validate_obligation(body, target)
     folder = Path("targets") / target
     changes = subprocess.check_output(
-        ["git", "diff", "--no-renames", "--name-only", "-z", pull["base"]["sha"], "HEAD"],
+        ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"],
         text=True,
     ).split("\0")[:-1]
     if kind == "maintenance":
