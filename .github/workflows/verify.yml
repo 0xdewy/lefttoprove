@@ -62,8 +62,8 @@ jobs:
       # The acceptance check runs the base branch's checker, targets.json,
       # milestones.json, allowlist and Contract.v files. Only the proof
       # sources and .wat files come from the pull request. It requires the
-      # claimed milestone (every milestone without an Obligation: line) and
-      # every milestone the base branch proves.
+      # named milestone when supplied, at least one checked milestone,
+      # and every milestone the base branch proves.
       - name: Check the ${{ steps.submission.outputs.target }} proof against its contract
         if: steps.submission.outputs.kind == 'proof'
         env:

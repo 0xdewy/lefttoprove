@@ -105,7 +105,7 @@ class BundleTests(unittest.TestCase):
             f"@@ wasm bytes {self.wasm.hex()}\n@@ stage done\n"
         )
         self.report["axioms"] = []
-        self.report.update(proved=["sample.all"], open=[], accepted=True,
+        self.report.update(proved=["sample.all"], open=[], all_milestones_proved=True,
                            milestones={"sample.all": {"open": False, "axioms": []}})
 
     def test_bundle_contains_the_checked_bytes_for_a_registered_target(self):
@@ -385,14 +385,14 @@ class FakeToolchainTests(unittest.TestCase):
         report = self.check("first_accepted,second_accepted")
         self.assertEqual(report["proved"], ["sample.first", "sample.second"])
         self.assertEqual(report["open"], [])
-        self.assertTrue(report["accepted"])
+        self.assertTrue(report["all_milestones_proved"])
         self.assertEqual(report["axioms"], ["Stdlib.Logic.Classical_Prop.classic"])
 
     def test_a_milestone_without_its_theorem_is_open(self):
         report = self.check("first_accepted")
         self.assertEqual(report["proved"], ["sample.first"])
         self.assertEqual(report["open"], ["sample.second"])
-        self.assertFalse(report["accepted"])
+        self.assertFalse(report["all_milestones_proved"])
         self.assertEqual(self.check("")["open"], ["sample.first", "sample.second"])
 
     def test_a_defined_theorem_that_does_not_check_is_rejected(self):
@@ -404,7 +404,11 @@ class FakeToolchainTests(unittest.TestCase):
         required = accept["required_milestones"]
         self.assertEqual(required(target, "sample.second", []), ["sample.second"])
         self.assertEqual(required(target, "sample.second", ["sample.first"]), ["sample.first", "sample.second"])
-        self.assertEqual(required(target, "", []), ["sample.first", "sample.second"])
+        self.assertEqual(required(target, "", []), [])
+        self.assertEqual(required(target, "", ["sample.first"]), ["sample.first"])
+        accept["check_required"]({"proved": ["sample.second"]}, [], claim=True)
+        with self.assertRaisesRegex(Rejected, "at least one milestone"):
+            accept["check_required"]({"proved": []}, [], claim=True)
         with self.assertRaisesRegex(Rejected, "Land its scope first"):
             required(target, "sample.third", [])
         report = self.check("second_accepted")

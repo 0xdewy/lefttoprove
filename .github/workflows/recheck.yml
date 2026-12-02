@@ -23,6 +23,8 @@ jobs:
     name: Recheck proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      milestones: ${{ steps.contracts.outputs.milestones }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -71,6 +73,7 @@ jobs:
           done
           exit $status
       - name: Check every proof against its contract
+        id: contracts
         shell: bash
         run: |
           args=(--trusted . --submission . --all --image lefttoprove-verifier)
@@ -78,6 +81,11 @@ jobs:
             args+=(--replay-bundle "$RUNNER_TEMP/proof-replay-bundle")
           fi
           python3 .github/scripts/accept.py "${args[@]}"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            report=$(jq -c '{revision, proved: [.targets[].milestones[] | select(.status == "proved") | .id]}' \
+              "$RUNNER_TEMP/proof-replay-bundle/manifest.json")
+            printf 'milestones=%s\n' "$report" >> "$GITHUB_OUTPUT"
+          fi
       - name: Upload checked proof artifacts
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -85,3 +93,28 @@ jobs:
           name: proof-replay-bundle
           path: ${{ runner.temp }}/proof-replay-bundle/
           if-no-files-found: error
+
+
+  publish-milestones:
+    name: Publish milestone replay
+    if: github.ref == 'refs/heads/main'
+    needs: replay
+    runs-on: ubuntu-24.04
+    permissions:
+      checks: write
+    steps:
+      - name: Publish the checked milestone IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.replay.outputs.milestones }}
+        shell: bash
+        run: |
+          jq -en --arg sha "$GITHUB_SHA" --arg report "$REPORT" \
+            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" '
+            ($report | fromjson) as $parsed |
+            if $parsed.revision != $sha or ($parsed.proved | type) != "array" then
+              error("Milestone report does not match the checked revision")
+            else {
+              name: "Milestone replay", head_sha: $sha, status: "completed", conclusion: "success",
+              details_url: $run, output: {title: "Checked milestones on main", summary: $report}
+            } end' | gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input - --silent
