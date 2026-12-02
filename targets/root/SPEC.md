@@ -84,7 +84,7 @@ What the statement leaves unconstrained, a proof can't rely on:
 - Whether the adapter's exit returns. Code after a call to `exit` must be correct either way, or unreachable.
 - How the adapter maps a status to the host. The Preview 1 adapter passes it to `proc_exit`. A WASI 0.2 adapter maps 0 to `exit(ok)` and any other status to `exit(err)`, which the host reports as 1, unless the host offers `exit-with-code`. Each adapter records its mapping and checks it with fixtures.
 
-Commands that use `exit` can state their contract as "the run ends with one call to `root.exit` whose status is `command_status failed`", composing with this milestone. Moving cat, head, wc and uniq from `root_host.fail` to `root.exit` is follow-up work for each command, after a proof lands.
+Commands that use `exit` can state their contract as "the run ends with one call to `root.exit` whose status is `command_status failed`", composing with this milestone. Moving cat, head, wc and uniq from `root_host.fail` to `root.exit` is follow-up work for each command. For a `_start` of the form `call run; call exit`, where `run` returns the status, `launch` in `Root.v` reduces the command's exit proof to its existing proof about `run`.
 
 ## Checked by fixtures, not by the theorem
 

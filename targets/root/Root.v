@@ -479,6 +479,35 @@ Proof.
       try reflexivity; [exact Hexit | exact Hbody].
 Qed.
 
+(* The launcher a command's `_start` uses: `call run; call exit`, with run
+   returning the status. Whenever run, called from any frame, returns a
+   value, and exit, called with that value from any frame, ends as exit_end
+   allows, calling `_start` from any frame ends the same way, between the
+   same states. Each command's exit proof applies this to its own `_start`. *)
+Lemma launch hs s hs1 s1 hs2 s2 caller inst start run ex type_index i j v final :
+  lookup_N (s_funcs s) start =
+    Some (FC_func_native (Tf [] []) inst (Build_module_func type_index [] [BI_call i; BI_call j])) ->
+  lookup_N (inst_funcs inst) i = Some run ->
+  lookup_N (inst_funcs inst) j = Some ex ->
+  (forall f, reduce_trans (hs, s, f, invocation run []) (hs1, s1, f, [v_to_e v])) ->
+  exit_end final ->
+  (forall f, reduce_trans (hs1, s1, f, invocation ex [v]) (hs2, s2, f, final)) ->
+  reduce_trans (hs, s, caller, invocation start []) (hs2, s2, caller, final).
+Proof.
+  intros Hstart Hi Hj Hrun Hend Hexit.
+  set (f := Build_frame ([] ++ []) inst).
+  assert (Hbody : reduce_trans (hs, s, f, to_e_list [BI_call i; BI_call j]) (hs2, s2, f, final)).
+  { eapply rt_trans with (y := (hs1, s1, f, [v_to_e v; AI_basic (BI_call j)])).
+    - exact (prefix_call (hs, s) (hs1, s1) f i run [] [] [v] [AI_basic (BI_call j)] Hi (Hrun f)).
+    - eapply rt_trans; [| exact (Hexit f)].
+      apply rt_step, (call_import hs1 s1 f [v] j). exact Hj. }
+  destruct Hend as [-> | ->].
+  - exact (invoke_native hs s hs2 s2 caller inst start type_index [] [] [] [] [BI_call i; BI_call j]
+      [] [] f Hstart eq_refl eq_refl eq_refl Hbody).
+  - exact (invoke_native_trap hs s hs2 s2 caller inst start type_index [] [] [] [] [BI_call i; BI_call j]
+      [] f Hstart eq_refl eq_refl Hbody).
+Qed.
+
 End Execution.
 
 Theorem io_accepted : RootContract.io root_bytes.
