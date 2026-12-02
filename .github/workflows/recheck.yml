@@ -145,7 +145,6 @@ jobs:
 
   publish-workspace:
     name: Publish public Rocq workspace
-    continue-on-error: true
     if: github.ref == 'refs/heads/main' && needs.replay.outputs.workspace == 'success'
     needs: [replay, publish-milestones]
     # A release failure must not invalidate the proof replay.
