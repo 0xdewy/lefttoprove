@@ -123,6 +123,13 @@ Definition head_imports (root_read root_write root_count root_byte : funcaddr)
   (import_name = byte_name "arg_count" -> address = root_count) /\
   (import_name = byte_name "arg_byte" -> address = root_byte).
 
+(* The head.exit milestone's imports: also root.exit is root's exit export.
+   root_host.fail is no longer needed. *)
+Definition head_exit_imports (root_read root_write root_count root_byte root_exit : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  head_imports root_read root_write root_count root_byte module_name import_name address /\
+  (module_name = byte_name "root" -> import_name = byte_name "exit" -> address = root_exit).
+
 Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
         {runtime : @host hfc memory}.
@@ -245,6 +252,76 @@ Definition head_stdin (root_m head_m : module) : Prop :=
                            (fst q', snd q', caller, [v_to_e (i32 1)])) /\
            stdout (fst q') = stdout (fst q)).
 
+(* Non-vacuity for head.exit: some store links root, with its four byte and
+   argument exports and exit, and head, with all five root imports bound and
+   `_start` exported. *)
+Definition head_exit_linkable (root_m head_m : module) : Prop :=
+  exists (s : store_record) root_inst head_inst
+         adapter_read adapter_write adapter_count adapter_byte
+         root_read root_write root_count root_byte root_exit entry,
+    linked s root_m root_inst
+      (root_all_imports adapter_read adapter_write adapter_count adapter_byte) /\
+    linked s head_m head_inst
+      (head_exit_imports root_read root_write root_count root_byte root_exit) /\
+    exported root_m root_inst "read_byte" root_read /\
+    exported root_m root_inst "write_byte" root_write /\
+    exported root_m root_inst "arg_count" root_count /\
+    exported root_m root_inst "arg_byte" root_byte /\
+    exported root_m root_inst "exit" root_exit /\
+    exported head_m head_inst "_start" entry.
+
+(* Both instances are linked, with head's exit import bound to root's exit. *)
+Definition head_exit_linked (root_m head_m : module) (root_inst head_inst : moduleinst)
+    (adapter_read adapter_write adapter_count adapter_byte
+     root_read root_write root_count root_byte root_exit : funcaddr) (q : machine) : Prop :=
+  linked (snd q) root_m root_inst
+    (root_all_imports adapter_read adapter_write adapter_count adapter_byte) /\
+  linked (snd q) head_m head_inst
+    (head_exit_imports root_read root_write root_count root_byte root_exit).
+
+(* `_start` ends through root.exit. Under the same host model as `head`,
+   calling head's `_start` from any ready state runs as `head` does, then
+   calls root's exit export once with head's status: 0 after copying the
+   requested line prefix, 1 for an argument list GNU rejects, which is
+   RootContract.command_status of whether it failed. Whatever that exit call
+   does from that state, returning with no values or trapping, `_start` ends
+   the same way, between the same states. *)
+Definition exits_with_status (root_m head_m : module) : Prop :=
+  forall stdin stdout args (ready : machine -> Prop) root_inst head_inst
+         adapter_read adapter_write adapter_count adapter_byte
+         root_read root_write root_count root_byte root_exit entry,
+    exported root_m root_inst "read_byte" root_read ->
+    exported root_m root_inst "write_byte" root_write ->
+    exported root_m root_inst "arg_count" root_count ->
+    exported root_m root_inst "arg_byte" root_byte ->
+    exported root_m root_inst "exit" root_exit ->
+    exported head_m head_inst "_start" entry ->
+    (forall q, ready q ->
+       head_exit_linked root_m head_m root_inst head_inst
+         adapter_read adapter_write adapter_count adapter_byte
+         root_read root_write root_count root_byte root_exit q) ->
+    host_model stdin stdout args adapter_read adapter_write adapter_count adapter_byte ready ->
+    addressable args ->
+    forall q, ready q ->
+      forall failed : bool,
+        (if failed then usage_error args
+         else exists n, line_count args = Some n /\ n < bound) ->
+        exists mid,
+          stdout (fst mid) = stdout (fst q) ++
+            (if failed then []
+             else match line_count args with
+                  | Some n => line_prefix n (stdin (fst q))
+                  | None => []
+                  end) /\
+          forall q' final,
+            exit_end final ->
+            (forall f, reduce_trans (fst mid, snd mid, f,
+                                     invocation root_exit [i32 (command_status failed)])
+                                    (fst q', snd q', f, final)) ->
+            forall caller,
+              reduce_trans (fst q, snd q, caller, invocation entry [])
+                           (fst q', snd q', caller, final).
+
 End Execution.
 
 (* The accepted statement. root_bytes is the assembled targets/root/root.wat
@@ -261,10 +338,23 @@ Definition lines (root_bytes head_bytes : list Byte.byte) : Prop :=
       @head_linkable hfc memory root_m head_m /\
       @head_stdin hfc memory runtime root_m head_m.
 
+(* The head.exit milestone: `_start` reports head's status through
+   root.exit. The proof is checked against this type exactly:
+
+     Theorem exit_status_accepted : HeadContract.exit_status root_bytes head_bytes. *)
+Definition exit_status (root_bytes head_bytes : list Byte.byte) : Prop :=
+  exists root_m head_m,
+    run_parse_module root_bytes = Some root_m /\
+    run_parse_module head_bytes = Some head_m /\
+    forall (hfc : host_function_class) (memory : BlockUpdateMemory)
+           (runtime : @host hfc memory),
+      @head_exit_linkable hfc memory root_m head_m /\
+      @exits_with_status hfc memory runtime root_m head_m.
+
 (* head's headline: the conjunction of its milestones, in the order
    milestones.json lists them. The acceptance check requires this shape, and
    accepts head once every milestone's theorem is checked. A scope pull
    request adds a milestone by defining its statement above, adding it here
    and registering it in milestones.json. Proved milestones stay checked. *)
 Definition accepted (root_bytes head_bytes : list Byte.byte) : Prop :=
-  lines root_bytes head_bytes.
+  lines root_bytes head_bytes /\ exit_status root_bytes head_bytes.

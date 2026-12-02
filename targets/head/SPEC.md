@@ -46,9 +46,27 @@ What the statement leaves unconstrained, a proof can't rely on:
 
 The statement allows read-ahead: it constrains stdout, not how much of stdin `head` consumes. Reading one byte per call makes every split of the input the same.
 
+## Second milestone: exit status through root (head.exit)
+
+head's `_start` reports its status through [root's `exit`](../root/SPEC.md) instead of importing the adapter's `fail`. The milestone is proved when this theorem replays, with exactly this type:
+
+```coq
+Theorem exit_status_accepted : HeadContract.exit_status root_bytes head_bytes.
+```
+
+It says:
+
+- **Interface.** `head.wasm` exports `_start`, with no parameters and no results, and imports `root.exit` as well as the four `root` byte and argument imports. It no longer needs `root_host.fail`.
+- **Linking.** As for `head`, with head's `root.exit` import bound to root's `exit` export (`head_exit_imports`).
+- **Host.** The same host model as `head`: reads and writes succeed, and the argument list is fixed and addressable.
+- **Status.** From any ready state, for a line count in the accepted grammar below `bound`, `_start` copies `line_prefix n` of stdin and then calls root's `exit` once with status 0. For an argument list GNU rejects, it writes nothing and calls `exit` with status 1. In both cases the status is `RootContract.command_status failed`. Whatever that call does, returning with no values or trapping, `_start` ends the same way, between the same states (`exits_with_status`).
+- **Non-vacuity.** Some store links both modules with all five root imports bound and `_start` exported (`head_exit_linkable`).
+
+Together with `root.exit`, this covers the run from head's entry point to the status the host adapter receives. It requires `head.lines` and `root.exit`. Read and write failures stay outside this milestone, as they are for `head.lines`. A later milestone can extend the host model and report them with status 1, as GNU head does.
+
 ## Checked by fixtures, not by the theorem
 
-- The `_start` shim that calls `head` and maps status 1 to the error exit through `root_host.fail`.
+- The `_start` shim that calls `head` and maps status 1 to the error exit through `root_host.fail`, until `head.exit` is proved. Each [fixture](fixtures.json)'s `exitStatus` is the status `_start` passes to `exit`.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`, including how it passes argv.
 - GNU's message on stderr for a usage error. The theorem and fixtures check only the exit status and stdout.
 

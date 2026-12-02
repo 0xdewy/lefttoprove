@@ -7,6 +7,14 @@
       "statement": "lines",
       "theorem": "lines_accepted",
       "requires": ["root.io"]
+    },
+    {
+      "id": "head.exit",
+      "title": "Exit status through root",
+      "summary": "_start runs head, then reports its status through root.exit: 0 after copying the requested lines, 1 for an argument list GNU rejects, and ends as that call ends.",
+      "statement": "exit_status",
+      "theorem": "exit_status_accepted",
+      "requires": ["head.lines", "root.exit"]
     }
   ]
 }
