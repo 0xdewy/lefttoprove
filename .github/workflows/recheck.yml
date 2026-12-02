@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       milestones: ${{ steps.contracts.outputs.milestones }}
+      workspace: ${{ steps.workspace-artifact.outcome }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -94,6 +95,28 @@ jobs:
           path: ${{ runner.temp }}/proof-replay-bundle/
           if-no-files-found: error
 
+      - name: Package the Rocq workspace from the checked replay
+        id: workspace
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/rocq-workspace"
+          mkdir -p "$directory"
+          python3 .github/scripts/package_rocq_workspace.py . \
+            "$RUNNER_TEMP/proof-replay-bundle" "$directory/workspace.zip" \
+            "$directory/workspace.json" --image lefttoprove-verifier
+
+      - name: Upload the Rocq workspace for publishing
+        id: workspace-artifact
+        if: github.ref == 'refs/heads/main' && steps.workspace.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rocq-workspace
+          path: ${{ runner.temp }}/rocq-workspace/
+          if-no-files-found: error
+
 
   publish-milestones:
     name: Publish milestone replay
@@ -118,3 +141,42 @@ jobs:
               name: "Milestone replay", head_sha: $sha, status: "completed", conclusion: "success",
               details_url: $run, output: {title: "Checked milestones on main", summary: $report}
             } end' | gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input - --silent
+
+
+  publish-workspace:
+    name: Publish public Rocq workspace
+    if: github.ref == 'refs/heads/main' && needs.replay.outputs.workspace == 'success'
+    needs: [replay, publish-milestones]
+    # A release failure must not invalidate the proof replay.
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish the revision-pinned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="rocq-workspace-$GITHUB_SHA"
+          directory="$RUNNER_TEMP/rocq-workspace"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name rocq-workspace --dir "$directory"
+          zip_digest=$(sha256sum "$directory/workspace.zip" | cut -d ' ' -f 1)
+          jq -e --arg sha "$GITHUB_SHA" --arg digest "$zip_digest" \
+            '.revision == $sha and .zipSha256 == $digest' "$directory/workspace.json" >/dev/null
+
+          if release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets); then
+            if jq -e '.isDraft == false' <<< "$release" >/dev/null; then
+              jq -e '[.assets[].name] | contains(["workspace.zip", "workspace.json"])' <<< "$release" >/dev/null
+              exit
+            fi
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "$directory/workspace.zip" "$directory/workspace.json"
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Rocq workspace ${GITHUB_SHA:0:7}" \
+              --notes "Browser workspace for the checked replay: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              "$directory/workspace.zip" "$directory/workspace.json"
+          fi
