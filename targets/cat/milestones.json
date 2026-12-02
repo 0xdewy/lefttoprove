@@ -7,6 +7,14 @@
       "statement": "copy",
       "theorem": "copy_accepted",
       "requires": ["root.io"]
+    },
+    {
+      "id": "cat.exit",
+      "title": "Exit status through root",
+      "summary": "_start copies stdin as copy does, then reports the outcome through root.exit: status 0 after end of input, 1 after a read or write failure, and ends as that call ends.",
+      "statement": "exit_status",
+      "theorem": "exit_status_accepted",
+      "requires": ["cat.copy", "root.exit"]
     }
   ]
 }

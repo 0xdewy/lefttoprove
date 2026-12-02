@@ -30,13 +30,31 @@ What the statement leaves unconstrained, a proof can't rely on:
 
 Reading and writing one byte per call through root makes every split of the input the same, so the chunking obligation holds trivially for this milestone. Buffered copying and short writes are open.
 
+## Second milestone: exit status through root (cat.exit)
+
+cat's `_start` reports its outcome through [root's `exit`](../root/SPEC.md) instead of importing the adapter's `fail`. The milestone is proved when this theorem replays, with exactly this type:
+
+```coq
+Theorem exit_status_accepted : CatContract.exit_status root_bytes cat_bytes.
+```
+
+It says:
+
+- **Interface.** `cat.wasm` exports `_start`, with no parameters and no results, and imports `root.exit` as well as `root.read_byte` and `root.write_byte`. It no longer needs `root_host.fail`.
+- **Linking.** As for `copy`, with cat's `root.exit` import bound to root's `exit` export (`cat_exit_imports`).
+- **Every trace.** For every host trace that `serves` the copy (the same host model as `copy`), `_start` calls root's `exit` once, from the trace's last state, with the status of `copy_spec`'s outcome. That's 0 after end of input and 1 after a read or write failure, which is `RootContract.command_status` of whether it failed (`status_is_command_status`). Whatever that call does, returning with no values or trapping, `_start` ends the same way, between the same states (`exits_with_status`). So `_start` returns right after `exit` returns, and no code after the call can change the run's status.
+- **Non-vacuity.** Some store links both modules with all three root imports bound and `_start` exported (`cat_exit_linkable`).
+
+Together with `root.exit`, which proves that root's `exit` passes the status to the host adapter unchanged, this covers the run from cat's entry point to the status the host receives. It requires `cat.copy` and `root.exit`. The proof can follow the `copy` proof's traces: `_start` is `call copy; call exit`.
+
 ## Checked by fixtures, not by the theorem
 
-- The `_start` shim that calls `copy` and maps a failure to the error exit through `root_host.fail`.
+- The `_start` shim that calls `copy` and maps a failure to the error exit through `root_host.fail`, until `cat.exit` is proved.
+- How the Preview 1 adapter's `exit` reaches the process status. Statuses 0 and 1 reach Wasmtime unchanged ([root's fixtures](../root/fixtures.json)).
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 - Binary input, EOF and injected read and write errors under Wasmtime.
 
-The [reference traces](fixtures.json) and the [fixtures](https://lefttoprove.com/bundles/cat.json) pin the expected output and exit status.
+The [reference traces](fixtures.json) and the [fixtures](https://lefttoprove.com/bundles/cat.json) pin the expected output and exit status. Each trace's `exitStatus` is the status `_start` passes to `exit`. The process fixture with a directory as stdin, so the first read fails, exits with 1, as it does today through `fail`.
 
 ## Boundaries
 

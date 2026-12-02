@@ -1,30 +1,70 @@
 [
   {
     "name": "empty input",
-    "reads": ["eof"],
+    "reads": [
+      "eof"
+    ],
     "writes": [],
     "result": "copied",
-    "stdout": []
+    "stdout": [],
+    "exitStatus": 0
   },
   {
     "name": "embedded NUL",
-    "reads": [0, 97, "eof"],
-    "writes": [true, true],
+    "reads": [
+      0,
+      97,
+      "eof"
+    ],
+    "writes": [
+      true,
+      true
+    ],
     "result": "copied",
-    "stdout": [0, 97]
+    "stdout": [
+      0,
+      97
+    ],
+    "exitStatus": 0
   },
   {
     "name": "read error after one byte",
-    "reads": [97, "error"],
-    "writes": [true],
+    "reads": [
+      97,
+      "error"
+    ],
+    "writes": [
+      true
+    ],
     "result": "failed",
-    "stdout": [97]
+    "stdout": [
+      97
+    ],
+    "exitStatus": 1
   },
   {
     "name": "write error after one byte",
-    "reads": [97, 98, "eof"],
-    "writes": [true, false],
+    "reads": [
+      97,
+      98,
+      "eof"
+    ],
+    "writes": [
+      true,
+      false
+    ],
     "result": "failed",
-    "stdout": [97]
+    "stdout": [
+      97
+    ],
+    "exitStatus": 1
+  },
+  {
+    "name": "read error from the host",
+    "milestone": "cat.exit",
+    "process": "stdin is a directory, so fd_read fails before any byte",
+    "stdout": [],
+    "result": "failed",
+    "exitStatus": 1
   }
 ]

@@ -53,6 +53,11 @@ Proof. reflexivity. Qed.
 Definition status (outcome : copy_outcome) : Z :=
   match outcome with Copied _ => 0 | Failed _ => 1 end.
 
+(* The status is root's command status for whether the copy failed. *)
+Example status_is_command_status outcome :
+  status outcome = command_status (match outcome with Copied _ => false | Failed _ => true end).
+Proof. destruct outcome; reflexivity. Qed.
+
 Definition written (outcome : copy_outcome) : list Byte.byte :=
   match outcome with Copied stdout | Failed stdout => stdout end.
 
@@ -67,6 +72,13 @@ Definition cat_imports (root_read root_write : funcaddr)
   module_name = byte_name "root" ->
   (import_name = byte_name "read_byte" -> address = root_read) /\
   (import_name = byte_name "write_byte" -> address = root_write).
+
+(* The cat.exit milestone's imports: also root.exit is root's exit export.
+   root_host.fail is no longer needed. *)
+Definition cat_exit_imports (root_read root_write root_exit : funcaddr)
+    (module_name import_name : name) (address : funcaddr) : Prop :=
+  cat_imports root_read root_write module_name import_name address /\
+  (module_name = byte_name "root" -> import_name = byte_name "exit" -> address = root_exit).
 
 Section Execution.
 Context {hfc : host_function_class} {memory : BlockUpdateMemory}
@@ -198,6 +210,57 @@ Definition copies_stdin (root_m cat_m : module) : Prop :=
         stdout (fst q') = stdout (fst q) ++ stdin (fst q) /\
         stdin (fst q') = [].
 
+(* Non-vacuity for cat.exit: some store links root, with its read, write and
+   exit exports, and cat, with all three root imports bound and `_start`
+   exported. *)
+Definition cat_exit_linkable (root_m cat_m : module) : Prop :=
+  exists (s : store_record) root_inst cat_inst adapter_read adapter_write
+         root_read root_write root_exit entry,
+    linked s root_m root_inst (root_imports adapter_read adapter_write) /\
+    linked s cat_m cat_inst (cat_exit_imports root_read root_write root_exit) /\
+    exported root_m root_inst "read_byte" root_read /\
+    exported root_m root_inst "write_byte" root_write /\
+    exported root_m root_inst "exit" root_exit /\
+    exported cat_m cat_inst "_start" entry.
+
+(* Both instances are linked, with cat's exit import bound to root's exit. *)
+Definition cat_exit_linked (root_m cat_m : module) (root_inst cat_inst : moduleinst)
+    (adapter_read adapter_write root_read root_write root_exit : funcaddr)
+    (q : machine) : Prop :=
+  linked (snd q) root_m root_inst (root_imports adapter_read adapter_write) /\
+  linked (snd q) cat_m cat_inst (cat_exit_imports root_read root_write root_exit).
+
+(* Every trace ends through root.exit. For every host trace that keeps both
+   instances linked, cat's `_start` copies as `copy` does and then calls
+   root's exit export once, with the status of copy_spec's outcome: 0 after
+   copying to end of input and 1 after a failure, which is
+   RootContract.command_status of whether it failed. Whatever that exit call
+   does from the trace's last state, returning with no values or trapping,
+   calling `_start` from any frame ends the same way, between the same
+   states. So `_start` returns right after exit returns, and nothing after
+   the call can change the run's status. *)
+Definition exits_with_status (root_m cat_m : module) : Prop :=
+  forall stdin stdout root_inst cat_inst
+         adapter_read adapter_write root_read root_write root_exit entry,
+    exported root_m root_inst "read_byte" root_read ->
+    exported root_m root_inst "write_byte" root_write ->
+    exported root_m root_inst "exit" root_exit ->
+    exported cat_m cat_inst "_start" entry ->
+    forall q reads writes mid,
+      serves stdin stdout adapter_read adapter_write
+        (cat_exit_linked root_m cat_m root_inst cat_inst
+           adapter_read adapter_write root_read root_write root_exit)
+        q reads writes mid ->
+      exists outcome,
+        copy_spec reads writes = Some outcome /\
+        forall q' final,
+          exit_end final ->
+          (forall f, reduce_trans (fst mid, snd mid, f, invocation root_exit [i32 (status outcome)])
+                                  (fst q', snd q', f, final)) ->
+          forall caller,
+            reduce_trans (fst q, snd q, caller, invocation entry [])
+                         (fst q', snd q', caller, final).
+
 End Execution.
 
 (* The accepted statement. root_bytes is the assembled targets/root/root.wat
@@ -215,10 +278,23 @@ Definition copy (root_bytes cat_bytes : list Byte.byte) : Prop :=
       @copies_traces hfc memory runtime root_m cat_m /\
       @copies_stdin hfc memory runtime root_m cat_m.
 
+(* The cat.exit milestone: `_start` reports copy's outcome through
+   root.exit. The proof is checked against this type exactly:
+
+     Theorem exit_status_accepted : CatContract.exit_status root_bytes cat_bytes. *)
+Definition exit_status (root_bytes cat_bytes : list Byte.byte) : Prop :=
+  exists root_m cat_m,
+    run_parse_module root_bytes = Some root_m /\
+    run_parse_module cat_bytes = Some cat_m /\
+    forall (hfc : host_function_class) (memory : BlockUpdateMemory)
+           (runtime : @host hfc memory),
+      @cat_exit_linkable hfc memory root_m cat_m /\
+      @exits_with_status hfc memory runtime root_m cat_m.
+
 (* cat's headline: the conjunction of its milestones, in the order
    milestones.json lists them. The acceptance check requires this shape, and
    accepts cat once every milestone's theorem is checked. A scope pull
    request adds a milestone by defining its statement above, adding it here
    and registering it in milestones.json. Proved milestones stay checked. *)
 Definition accepted (root_bytes cat_bytes : list Byte.byte) : Prop :=
-  copy root_bytes cat_bytes.
+  copy root_bytes cat_bytes /\ exit_status root_bytes cat_bytes.
