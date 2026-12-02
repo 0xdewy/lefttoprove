@@ -1,6 +1,6 @@
 # uniq milestone
 
-This milestone is `uniq` with no options on stdin, built on the [root byte I/O layer](../root/README.md). `uniq.wat` imports `read_byte` and `write_byte` from `root` and the adapter's `fail` from `root_host`. It reuses `root.wat` and `wasi-p1.wat` from `targets/root` without changing them.
+This milestone is `uniq` with no options on stdin, built on the [root byte I/O layer](../root/README.md). `uniq.wat` imports `read_byte`, `write_byte` and `exit` from `root`, and its `_start` reports uniq's status through root's `exit`. It reuses `root.wat` and `wasi-p1.wat` from `targets/root` without changing them.
 
 ## Run uniq
 
@@ -30,6 +30,10 @@ uniq keeps one line in its memory, starting at address 0. As each byte arrives, 
 
 `adjacent_accepted` in [Uniq.v](Uniq.v) proves `UniqContract.adjacent root_bytes uniq_bytes`, the `uniq.adjacent` milestone, from [Contract.v](Contract.v). The binaries decode to the modules described in root’s proof and `Uniq.v`. A concrete store shows the two modules link as the contract requires. For every stdin whose lines are shorter than 2^20 bytes, the exported `uniq` function runs to completion, consumes all of stdin, and writes exactly `uniq_output stdin` through `root.write_byte`.
 
-The loop invariant says the buffer holds the current line, and past it the rest of the previous line, and that the flag is `prefixb` of the two. Reads and writes go through root to the host adapters, as the contract's host model allows. Stores into uniq's memory keep the host ready, and adapter calls leave that memory alone. Read and write errors, and `_start`, are checked by the fixtures, not by the theorem.
+The loop invariant says the buffer holds the current line, and past it the rest of the previous line, and that the flag is `prefixb` of the two. Reads and writes go through root to the host adapters, as the contract's host model allows. Stores into uniq's memory keep the host ready, and adapter calls leave that memory alone. Write errors are checked by the fixtures, not by the theorem.
+
+The loop lives in `run`, which returns uniq's status: 0 when the last read was end of input, 1 after a read error. The exported `uniq` is `call $run; drop`, and `_start` is `call $run; call $exit`. A write error calls root's `exit` with 1 from `emit`.
+
+`exit_status_accepted` proves `uniq.exit`. The loop proof is generalised over a host whose read past the last byte answers -1, or -2 when it fails. A failed read leaves the loop like end of input, so the pending last line is still written, then `run` returns 1. `launch` from `Root.v` then shows that `_start` calls root's `exit` once with `command_status read_fails` and ends as that call ends.
 
 `Uniq.v` is self-contained. Its step lemmas follow `targets/wc/Wc.v` and could later move to a shared `targets/root/Steps.v`. The replay reports WasmCert's upstream assumptions: classical logic, functional extensionality, and abstract SIMD functions. The proof adds no local axioms.

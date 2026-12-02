@@ -1,7 +1,7 @@
 (module
   (import "root" "read_byte" (func $read (result i32)))
   (import "root" "write_byte" (func $write (param i32) (result i32)))
-  (import "root_host" "fail" (func $fail))
+  (import "root" "exit" (func $exit (param i32)))
 
   ;; 16 pages hold one line of up to 2^20 bytes. The buffer starts at 0.
   (memory 16)
@@ -11,7 +11,8 @@
     local.get $byte
     call $write
     if
-      call $fail
+      i32.const 1
+      call $exit
       unreachable
     end)
 
@@ -47,8 +48,9 @@
   ;; it still holds the previous line, of length $prev (-1 before the first
   ;; line). $same is 1 while the current line is a prefix of the previous
   ;; one. Each byte is compared with the previous line's byte at the same
-  ;; place and then overwrites it. A read error traps.
-  (func $uniq (export "uniq") (export "_start")
+  ;; place and then overwrites it. A read error ends the input like end of
+  ;; input does. The result is 0 at end of input and 1 after a read error.
+  (func $run (result i32)
     (local $byte i32) (local $len i32) (local $prev i32) (local $same i32)
     i32.const -1
     local.set $prev
@@ -104,8 +106,7 @@
             i32.add
             local.set $len
           end
-          br $next))
-      unreachable)
+          br $next)))
     ;; A final line without LF is still a line.
     local.get $len
     if
@@ -116,5 +117,18 @@
       i32.eq
       i32.and
       call $end_line
-    end)
+    end
+    ;; $byte is -1 at end of input and the error otherwise.
+    local.get $byte
+    i32.const -1
+    i32.ne)
+
+  (func (export "uniq")
+    call $run
+    drop)
+
+  ;; Ends through root.exit with uniq's status.
+  (func (export "_start")
+    call $run
+    call $exit)
 )

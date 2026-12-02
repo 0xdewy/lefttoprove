@@ -27,16 +27,16 @@ Definition at0 := {| memarg_offset := 0%N; memarg_align := 0%N |}.
 Definition load8 := BI_load T_i32 (Some (Tp_i8, SX_U)) at0.
 Definition store8 := BI_store T_i32 (Some Tp_i8) at0.
 
-(* targets/uniq/uniq.wat. Functions: 0 read, 1 write, 2 fail (imports),
-   3 emit, 4 flush, 5 end_line, 6 uniq. *)
+(* targets/uniq/uniq.wat. Functions: 0 read, 1 write, 2 exit (imports),
+   3 emit, 4 flush, 5 end_line, 6 run, 7 uniq, 8 _start. *)
 Definition void_type := Tf [] [].
 Definition one_type := Tf [i32_type] [].
 Definition two_type := Tf [i32_type; i32_type] [].
 
+Definition write_failed := [literal 1; BI_call 2%N; BI_unreachable].
 Definition emit_code :=
-  Build_module_func 3%N []
-    [BI_local_get 0%N; BI_call 1%N;
-     BI_if empty_block [BI_call 2%N; BI_unreachable] []].
+  Build_module_func 2%N []
+    [BI_local_get 0%N; BI_call 1%N; BI_if empty_block write_failed []].
 
 (* Locals of flush: 0 len, 1 i. *)
 Definition flush_loop_body := [
@@ -47,15 +47,15 @@ Definition flush_loop_body := [
 Definition flush_loop := BI_loop empty_block flush_loop_body.
 Definition flush_tail := [literal 10; BI_call 3%N].
 Definition flush_code :=
-  Build_module_func 3%N [i32_type] (BI_block empty_block [flush_loop] :: flush_tail).
+  Build_module_func 2%N [i32_type] (BI_block empty_block [flush_loop] :: flush_tail).
 
 (* Locals of end_line: 0 len, 1 repeat. *)
 Definition end_line_code :=
-  Build_module_func 4%N []
+  Build_module_func 3%N []
     [BI_local_get 1%N; BI_testop T_i32 TO_eqz;
      BI_if empty_block [BI_local_get 0%N; BI_call 4%N] []].
 
-(* Locals of uniq: 0 byte, 1 len, 2 prev, 3 same. *)
+(* Locals of run: 0 byte, 1 len, 2 prev, 3 same. *)
 Definition end_call := [
   BI_local_get 1%N; BI_local_get 3%N; BI_local_get 1%N; BI_local_get 2%N;
   relop ROI_eq; binop BOI_and; BI_call 5%N].
@@ -80,22 +80,25 @@ Definition main_loop_body := [
   BI_br 0%N].
 Definition main_loop := BI_loop empty_block main_loop_body.
 Definition main_tail := [BI_local_get 1%N; BI_if empty_block end_call []].
-Definition uniq_code :=
-  Build_module_func 2%N [i32_type; i32_type; i32_type; i32_type]
-    ([literal (-1); BI_local_set 2%N; literal 1; BI_local_set 3%N;
-      BI_block empty_block [BI_block empty_block [main_loop]; BI_unreachable]]
-     ++ main_tail).
+(* The status: 0 when the last read was end of input, 1 otherwise. *)
+Definition status_tail := [BI_local_get 0%N; literal (-1); relop ROI_ne].
+Definition run_body :=
+  [literal (-1); BI_local_set 2%N; literal 1; BI_local_set 3%N;
+   BI_block empty_block [BI_block empty_block [main_loop]]] ++ main_tail ++ status_tail.
+Definition uniq_code := Build_module_func 0%N [i32_type; i32_type; i32_type; i32_type] run_body.
+Definition dedup_code := Build_module_func 4%N [] [BI_call 6%N; BI_drop].
+Definition start_code := Build_module_func 4%N [] [BI_call 6%N; BI_call 2%N].
 
 Definition uniq_module :=
   Build_module
-    [Root.read_type; Root.write_type; void_type; one_type; two_type]
-    [emit_code; flush_code; end_line_code; uniq_code]
+    [Root.read_type; Root.write_type; one_type; two_type; void_type]
+    [emit_code; flush_code; end_line_code; uniq_code; dedup_code; start_code]
     [] [Build_module_mem (Build_limits 16%N None)] [] [] [] None
     [Build_module_import (byte_name "root") (byte_name "read_byte") (MID_func 0%N);
      Build_module_import (byte_name "root") (byte_name "write_byte") (MID_func 1%N);
-     Build_module_import (byte_name "root_host") (byte_name "fail") (MID_func 2%N)]
-    [Build_module_export (byte_name "uniq") (MED_func 6%N);
-     Build_module_export (byte_name "_start") (MED_func 6%N)].
+     Build_module_import (byte_name "root") (byte_name "exit") (MID_func 2%N)]
+    [Build_module_export (byte_name "uniq") (MED_func 7%N);
+     Build_module_export (byte_name "_start") (MED_func 8%N)].
 
 Lemma uniq_decodes : run_parse_module uniq_bytes = Some uniq_module.
 Proof. vm_compute. reflexivity. Qed.
@@ -727,12 +730,89 @@ Lemma eof_true :
   = I32.one.
 Proof. vm_compute. reflexivity. Qed.
 
+Lemma error_not_eof :
+  wasm_bool (app_relop (Relop_i ROI_eq) (VAL_int32 (I32.repr (-2))) (VAL_int32 (I32.repr (-1))))
+  = I32.zero.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma error_above :
+  wasm_bool (app_relop (Relop_i (ROI_gt SX_U)) (VAL_int32 (I32.repr (-2))) (VAL_int32 (I32.repr 255)))
+  = I32.one.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma status_value (fails : bool) :
+  wasm_bool (app_relop (Relop_i ROI_ne) (VAL_int32 (I32.repr (if fails then (-2)%Z else (-1)%Z)))
+                       (VAL_int32 (I32.repr (-1))))
+  = wasm_bool fails.
+Proof. destruct fails; vm_compute; reflexivity. Qed.
+
+Lemma status_word (fails : bool) :
+  num (wasm_bool fails) = word (RootContract.command_status fails).
+Proof. destruct fails; reflexivity. Qed.
+
 (** * The host and the two instances *)
+
+(* Both host models, with the read past the last byte answering -1, or -2
+   when `fails` holds. *)
+Definition read_word (fails : bool) (input : list Byte.byte) : Z :=
+  match input with
+  | [] => if fails then (-2)%Z else (-1)%Z
+  | _ => next_read input
+  end.
+
+Definition end_host (stdin stdout : host_state -> list Byte.byte) (fails : bool)
+    (ready : machine -> Prop) (adapter_read adapter_write : funcaddr)
+    (own : list memaddr) : Prop :=
+  (forall h s s', ready (h, s) -> own_write own s s' -> ready (h, s')) /\
+  (forall q, ready q ->
+    exists q', ready q' /\
+      stdin (fst q') = tl (stdin (fst q)) /\
+      stdout (fst q') = stdout (fst q) /\
+      keeps own (snd q) (snd q') /\
+      forall f,
+        reduce_trans (fst q, snd q, f, invocation adapter_read [])
+                     (fst q', snd q', f, [v_to_e (word (read_word fails (stdin (fst q))))])) /\
+  (forall q b, ready q ->
+    exists q', ready q' /\
+      stdin (fst q') = stdin (fst q) /\
+      stdout (fst q') = stdout (fst q) ++ [b] /\
+      keeps own (snd q) (snd q') /\
+      forall f,
+        reduce_trans (fst q, snd q, f, invocation adapter_write [byte_value b])
+                     (fst q', snd q', f, [v_to_e (word 0)])).
+
+Lemma stdio_end_host stdin stdout ready ar aw own :
+  stdio_host stdin stdout ready ar aw own -> end_host stdin stdout false ready ar aw own.
+Proof.
+  intros [Hown [Hread Hwrite]]. split; [exact Hown |]. split; [| exact Hwrite].
+  intros q Hq. destruct (Hread q Hq) as [q' [H1 [H2 [H3 [H4 H5]]]]].
+  exists q'. do 4 (split; [assumption |]).
+  intro f. replace (read_word false (stdin (fst q))) with (next_read (stdin (fst q)))
+    by (destruct (stdin (fst q)); reflexivity).
+  exact (H5 f).
+Qed.
+
+(* A failing host, from the states where `read_fails` is `fails`. *)
+Lemma failing_end_host stdin stdout read_fails ready ar aw own fails :
+  failing_stdio_host stdin stdout read_fails ready ar aw own ->
+  end_host stdin stdout fails (fun q => ready q /\ read_fails (fst q) = fails) ar aw own.
+Proof.
+  intros [Hown [Hread Hwrite]]. split; [| split].
+  - intros h s s' [Hq Hf] Hw. split; [exact (Hown h s s' Hq Hw) | exact Hf].
+  - intros q [Hq Hf]. destruct (Hread q Hq) as [q' [H1 [H2 [H3 [H4 [H5 H6]]]]]].
+    exists q'. split; [split; [exact H1 | congruence] |].
+    split; [exact H2 |]. split; [exact H4 |]. split; [exact H5 |].
+    subst fails. exact H6.
+  - intros q b [Hq Hf]. destruct (Hwrite q b Hq) as [q' [H1 [H2 [H3 [H4 [H5 H6]]]]]].
+    exists q'. split; [split; [exact H1 | congruence] |].
+    split; [exact H2 |]. split; [exact H4 |]. split; [exact H5 |]. exact H6.
+Qed.
 
 Context (stdin stdout : host_state -> list Byte.byte) (ready : machine -> Prop).
 Context (root_inst uniq_inst : moduleinst)
-        (adapter_read adapter_write root_read root_write entry : funcaddr) (ma : memaddr).
-Hypothesis host_model : stdio_host stdin stdout ready adapter_read adapter_write (inst_mems uniq_inst).
+        (adapter_read adapter_write root_read root_write entry : funcaddr) (ma : memaddr)
+        (fails : bool).
+Hypothesis host_model : end_host stdin stdout fails ready adapter_read adapter_write (inst_mems uniq_inst).
 Hypothesis ready_linked : forall q, ready q ->
   linked (snd q) Root.root_module root_inst (root_imports adapter_read adapter_write) /\
   linked (snd q) uniq_module uniq_inst (uniq_imports root_read root_write).
@@ -880,7 +960,7 @@ Lemma read_call q f stack rest :
   exists q', ready q' /\ stdin (fst q') = tl (stdin (fst q)) /\
     stdout (fst q') = stdout (fst q) /\ keeps [ma] (snd q) (snd q') /\
     reduce_trans (at_code q f (run_code stack (BI_call 0%N :: rest)))
-      (at_code q' f (run_code (num (I32.repr (next_read (stdin (fst q)))) :: stack) rest)).
+      (at_code q' f (run_code (num (I32.repr (read_word fails (stdin (fst q)))) :: stack) rest)).
 Proof.
   intros Hready Hinst.
   destruct (uniq_resolves q Hready) as [Hu0 _].
@@ -888,11 +968,11 @@ Proof.
   destruct (Hreads q Hready) as [q' [Hready' [Hin [Hout [Hkeep Hrun]]]]].
   rewrite uniq_mem in Hkeep.
   exists q'. do 4 (split; [assumption |]).
-  apply (call_rule q q' f stack 0%N root_read [] [num (I32.repr (next_read (stdin (fst q))))] rest).
+  apply (call_rule q q' f stack 0%N root_read [] [num (I32.repr (read_word fails (stdin (fst q))))] rest).
   - rewrite Hinst. exact Hu0.
   - exact (Root.root_read_forwards (snd q) root_inst adapter_read adapter_write root_read
       (root_io_linked q Hready) root_read_export (fst q) (fst q') (snd q')
-      (I32.repr (next_read (stdin (fst q)))) Hrun f).
+      (I32.repr (read_word fails (stdin (fst q)))) Hrun f).
 Qed.
 
 Lemma write_call q f b stack rest :
@@ -925,13 +1005,13 @@ Proof.
   intros Hready Hinst.
   destruct (uniq_own q 0 emit_code one_type Hready eq_refl eq_refl) as [a [Ha Hfunc]].
   set (g := Build_frame [num (byte_word b)] uniq_inst).
-  destruct (write_call q g b [] [BI_if empty_block [BI_call 2%N; BI_unreachable] []] Hready eq_refl)
+  destruct (write_call q g b [] [BI_if empty_block write_failed []] Hready eq_refl)
     as [q' [Hready' [Hin [Hout [Hkeep Hrun]]]]].
   exists q'. do 4 (split; [assumption |]).
   apply (call_rule q q' f stack 3%N a [num (byte_word b)] [] rest).
   - rewrite Hinst. exact Ha.
-  - apply (invoke_native q q' f a uniq_inst 3%N []
-             [BI_local_get 0%N; BI_call 1%N; BI_if empty_block [BI_call 2%N; BI_unreachable] []]
+  - apply (invoke_native q q' f a uniq_inst 2%N []
+             [BI_local_get 0%N; BI_call 1%N; BI_if empty_block write_failed []]
              [i32_type] [] [num (byte_word b)] [] [] g);
       try reflexivity; try exact Hfunc.
     apply body_start.
@@ -1067,7 +1147,7 @@ Proof.
   split; [eapply keeps_trans; eassumption |].
   apply (call_rule q q2 f stack 4%N a [num (cnt (List.length C))] [] rest);
     [rewrite Hinst; exact Ha |].
-  apply (invoke_native q q2 f a uniq_inst 3%N [i32_type]
+  apply (invoke_native q q2 f a uniq_inst 2%N [i32_type]
            (BI_block empty_block [flush_loop] :: flush_tail) [i32_type] []
            [num (cnt (List.length C))] [num (cnt 0)] [] (fframe C (List.length C)));
     try reflexivity; [exact Hfunc |].
@@ -1114,7 +1194,7 @@ Proof.
   exists q'. do 4 (split; [assumption |]).
   apply (call_rule q q' f stack 5%N a [num (cnt (List.length C)); num (wasm_bool rep)] [] rest);
     [rewrite Hinst; exact Ha |].
-  apply (invoke_native q q' f a uniq_inst 4%N []
+  apply (invoke_native q q' f a uniq_inst 3%N []
            [BI_local_get 1%N; BI_testop T_i32 TO_eqz;
             BI_if empty_block [BI_local_get 0%N; BI_call 4%N] []]
            [i32_type; i32_type] [] [num (cnt (List.length C)); num (wasm_bool rep)] [] [] g);
@@ -1219,15 +1299,14 @@ Proof.
   exact Hrun.
 Qed.
 
-Definition tail_code := to_e_list main_tail.
+Definition tail_code := to_e_list (main_tail ++ status_tail).
 Definition eof_hole : lholed 1 :=
-  LH_rec [] 0 [] (LH_base [] [AI_basic BI_unreachable]) tail_code.
+  LH_rec [] 0 [] (LH_base [] []) tail_code.
 Definition error_hole : lholed 2 :=
-  LH_rec [] 0 [] (LH_rec [] 0 [] (LH_base [] []) [AI_basic BI_unreachable]) tail_code.
+  LH_rec [] 0 [] (LH_rec [] 0 [] (LH_base [] []) []) tail_code.
 Definition loop_hole : lholed 3 :=
   LH_rec [] 0 []
-    (LH_rec [] 0 [] (LH_rec [] 0 [AI_basic main_loop] (LH_base [] []) [])
-       [AI_basic BI_unreachable])
+    (LH_rec [] 0 [] (LH_rec [] 0 [AI_basic main_loop] (LH_base [] []) []) [])
     tail_code.
 Definition enter_loop := lfill error_hole [AI_basic main_loop].
 Definition in_loop es := lfill loop_hole es.
@@ -1261,9 +1340,42 @@ Proof.
   - apply r_simple.
     eapply rs_br with (vs := []) (i := 2)
       (lh := LH_rec [] 0 [] (LH_rec [] 0 [AI_basic main_loop] (LH_base [] (to_e_list rest ++ [])) [])
-               [AI_basic BI_unreachable]); reflexivity.
+               []); reflexivity.
   - reflexivity.
   - reflexivity.
+Qed.
+
+(* A read error leaves the inner block, then the outer one ends. *)
+Lemma exit_error q f rest :
+  reduce_trans (at_code q f (in_loop (run_code [] (BI_br 1%N :: rest)))) (at_code q f tail_code).
+Proof.
+  eapply rt_trans with (y := at_code q f (AI_label 0 [] [] :: tail_code)).
+  - apply rt_step.
+    eapply r_label with (lh := LH_rec [] 0 [] (LH_base [] []) tail_code).
+    + apply r_simple.
+      eapply rs_br with (vs := []) (i := 1)
+        (lh := LH_rec [] 0 [AI_basic main_loop] (LH_base [] (to_e_list rest ++ [])) []);
+        reflexivity.
+    + reflexivity.
+    + reflexivity.
+  - apply rt_step.
+    eapply r_label with (lh := LH_base [] tail_code) (es := [AI_label 0 [] []]) (es' := []).
+    + apply r_simple, rs_label_const. reflexivity.
+    + reflexivity.
+    + reflexivity.
+Qed.
+
+Lemma status_runs q C prev sm :
+  reduce_trans
+    (at_code q (mframe (num (I32.repr (if fails then (-2)%Z else (-1)%Z))) C prev sm)
+       (run_code [] status_tail))
+    (at_code q (mframe (num (I32.repr (if fails then (-2)%Z else (-1)%Z))) C prev sm)
+       (run_code [num (wasm_bool fails)] [])).
+Proof.
+  unfold status_tail, literal, relop.
+  eapply rt_trans; [apply get_rule with (j := 0%N); reflexivity |].
+  eapply rt_trans; [apply const_rule |].
+  eapply rt_trans; [apply relop_rule |]. rewrite status_value. apply rt_refl.
 Qed.
 
 Definition after_read := List.tl main_loop_body.
@@ -1284,7 +1396,7 @@ Proof.
   destruct (read_call q (mframe v C prev sm) [] after_read Hready eq_refl)
     as [q1 [Hready1 [Hin1 [Hout1 [Hkeep1 Hrun1]]]]].
   rewrite Hin in Hrun1, Hin1.
-  change (I32.repr (next_read (b :: rest))) with (byte_word b) in Hrun1.
+  change (I32.repr (read_word fails (b :: rest))) with (byte_word b) in Hrun1.
   assert (Hmi1 : lookup_N (s_mems (snd q1)) ma = Some mi)
     by (rewrite (Hkeep1 ma (or_introl eq_refl)); exact Hmi).
   pose proof (mem_size q1 mi Hready1 Hmi1) as Hsize.
@@ -1378,7 +1490,7 @@ Proof.
   destruct (read_call q (mframe v C prev sm) [] after_read Hready eq_refl)
     as [q1 [Hready1 [Hin1 [Hout1 [Hkeep1 Hrun1]]]]].
   rewrite Hin in Hrun1, Hin1.
-  change (I32.repr (next_read (Byte.x0a :: rest))) with (byte_word Byte.x0a) in Hrun1.
+  change (I32.repr (read_word fails (Byte.x0a :: rest))) with (byte_word Byte.x0a) in Hrun1.
   assert (Hinv1 : invariant q1 C prev sm) by (eapply invariant_keeps; eassumption).
   destruct (end_call_runs q1 (num (byte_word Byte.x0a)) C prev sm
               [BI_local_get 1%N; BI_local_set 2%N; literal 0; BI_local_set 1%N;
@@ -1438,59 +1550,81 @@ Qed.
 Lemma eof_iter q v C prev sm :
   invariant q C prev sm -> stdin (fst q) = [] -> List.length C < line_bound ->
   exists q' f', stdin (fst q') = [] /\ stdout (fst q') = stdout (fst q) ++ pending prev C [] /\
-    reduce_trans (at_code q (mframe v C prev sm) enter_loop) (at_code q' f' []).
+    reduce_trans (at_code q (mframe v C prev sm) enter_loop)
+      (at_code q' f' (run_code [num (wasm_bool fails)] [])).
 Proof.
   intros Hinv Hin HC.
   pose proof (proj1 Hinv) as Hready.
   destruct (read_call q (mframe v C prev sm) [] after_read Hready eq_refl)
     as [q1 [Hready1 [Hin1 [Hout1 [Hkeep1 Hrun1]]]]].
   rewrite Hin in Hrun1, Hin1.
-  change (I32.repr (next_read [])) with (I32.repr (-1)) in Hrun1.
+  change (read_word fails []) with (if fails then (-2)%Z else (-1)%Z) in Hrun1.
   assert (Hinv1 : invariant q1 C prev sm) by (eapply invariant_keeps; eassumption).
-  set (f1 := mframe (num (I32.repr (-1))) C prev sm).
-  assert (Hexit : reduce_trans (at_code q (mframe v C prev sm) enter_loop) (at_code q1 f1 tail_code)).
+  assert (Hexit : reduce_trans (at_code q (mframe v C prev sm) enter_loop)
+    (at_code q1 (mframe (num (I32.repr (if fails then (-2)%Z else (-1)%Z))) C prev sm) tail_code)).
   { eapply rt_trans; [apply unroll |].
-    eapply rt_trans; [| apply exit_loop].
-    apply lift_hole.
-    eapply rt_trans; [exact Hrun1 |].
-    unfold after_read, main_loop_body. cbn [List.tl].
-    unfold literal, relop, binop.
-    eapply rt_trans; [apply set_rule with (j := 0%N)
-      (locs := [num (I32.repr (-1)); num (cnt (List.length C)); num (prev_word prev);
-                num (wasm_bool sm)]);
-      [simpl; lia | reflexivity] |].
-    eapply rt_trans; [apply get_rule with (j := 0%N); reflexivity |].
-    eapply rt_trans; [apply const_rule |].
-    eapply rt_trans; [apply relop_rule |]. rewrite eof_true.
-    eapply rt_trans; [apply br_if_true_rule |].
-    apply rt_refl. }
+    destruct fails.
+    - eapply rt_trans; [| apply exit_error].
+      apply lift_hole.
+      eapply rt_trans; [exact Hrun1 |].
+      unfold after_read, main_loop_body. cbn [List.tl].
+      unfold literal, relop, binop.
+      eapply rt_trans; [apply set_rule with (j := 0%N)
+        (locs := [num (I32.repr (-2)); num (cnt (List.length C)); num (prev_word prev);
+                  num (wasm_bool sm)]);
+        [simpl; lia | reflexivity] |].
+      eapply rt_trans; [apply get_rule with (j := 0%N); reflexivity |].
+      eapply rt_trans; [apply const_rule |].
+      eapply rt_trans; [apply relop_rule |]. rewrite error_not_eof.
+      eapply rt_trans; [apply br_if_false_rule |].
+      eapply rt_trans; [apply get_rule with (j := 0%N); reflexivity |].
+      eapply rt_trans; [apply const_rule |].
+      eapply rt_trans; [apply relop_rule |]. rewrite error_above.
+      eapply rt_trans; [apply br_if_true_rule |].
+      apply rt_refl.
+    - eapply rt_trans; [| apply exit_loop].
+      apply lift_hole.
+      eapply rt_trans; [exact Hrun1 |].
+      unfold after_read, main_loop_body. cbn [List.tl].
+      unfold literal, relop, binop.
+      eapply rt_trans; [apply set_rule with (j := 0%N)
+        (locs := [num (I32.repr (-1)); num (cnt (List.length C)); num (prev_word prev);
+                  num (wasm_bool sm)]);
+        [simpl; lia | reflexivity] |].
+      eapply rt_trans; [apply get_rule with (j := 0%N); reflexivity |].
+      eapply rt_trans; [apply const_rule |].
+      eapply rt_trans; [apply relop_rule |]. rewrite eof_true.
+      eapply rt_trans; [apply br_if_true_rule |].
+      apply rt_refl. }
+  set (f1 := mframe (num (I32.repr (if fails then (-2)%Z else (-1)%Z))) C prev sm) in Hexit.
   destruct C as [| c C'].
   - exists q1, f1. split; [simpl in Hin1; exact Hin1 |].
     split; [rewrite pending_eof, Hout1; symmetry; apply List.app_nil_r |].
     eapply rt_trans; [exact Hexit |].
-    unfold tail_code. apply body_start. unfold main_tail.
+    unfold tail_code. apply body_start. unfold main_tail. cbn [List.app].
     eapply rt_trans; [apply get_rule with (j := 1%N); reflexivity |].
     eapply rt_trans; [apply if_false_rule |].
-    apply block_rule. apply rt_refl.
-  - destruct (end_call_runs q1 (num (I32.repr (-1))) (c :: C') prev sm [] Hinv1 HC)
-      as [q2 [Hready2 [Hin2 [Hout2 [Hkeep2 Hrun2]]]]].
+    eapply rt_trans; [apply block_rule; apply rt_refl |].
+    apply status_runs.
+  - destruct (end_call_runs q1 (num (I32.repr (if fails then (-2)%Z else (-1)%Z))) (c :: C') prev sm []
+      Hinv1 HC) as [q2 [Hready2 [Hin2 [Hout2 [Hkeep2 Hrun2]]]]].
     exists q2, f1. split; [rewrite Hin2, Hin1; reflexivity |].
     split; [rewrite pending_eof, Hout2, Hout1; reflexivity |].
     eapply rt_trans; [exact Hexit |].
-    unfold tail_code. apply body_start. unfold main_tail.
+    unfold tail_code. apply body_start. unfold main_tail. cbn [List.app].
     eapply rt_trans; [apply get_rule with (j := 1%N); reflexivity |].
     eapply rt_trans; [apply if_true_rule; apply cnt_nonzero;
                       [apply small_bound; exact HC | simpl; lia] |].
-    apply block_rule. apply body_start.
-    eapply rt_trans; [exact Hrun2 |].
-    apply rt_refl.
+    eapply rt_trans; [apply block_rule; apply body_start; exact Hrun2 |].
+    apply status_runs.
 Qed.
 
 Lemma loop_runs : forall input C prev sm q v,
   invariant q C prev sm -> stdin (fst q) = input ->
   Forall (fun l => List.length l < line_bound) (split_lines C input) ->
   exists q' f', stdin (fst q') = [] /\ stdout (fst q') = stdout (fst q) ++ pending prev C input /\
-    reduce_trans (at_code q (mframe v C prev sm) enter_loop) (at_code q' f' []).
+    reduce_trans (at_code q (mframe v C prev sm) enter_loop)
+      (at_code q' f' (run_code [num (wasm_bool fails)] [])).
 Proof.
   induction input as [| b rest IH]; intros C prev sm q v Hinv Hin Hlines.
   - exact (eof_iter q v C prev sm Hinv Hin (current_small C [] Hlines)).
@@ -1512,31 +1646,30 @@ Proof.
       * eapply rt_trans; eassumption.
 Qed.
 
-Theorem uniq_dedups q f :
+(* `run` writes uniq's output and returns the status. *)
+Lemma run_runs q :
   ready q -> Forall (fun line => List.length line < line_bound) (lines (stdin (fst q))) ->
-  exists q', stdin (fst q') = [] /\
+  exists a q', lookup_N (inst_funcs uniq_inst) 6%N = Some a /\
+    stdin (fst q') = [] /\
     stdout (fst q') = stdout (fst q) ++ uniq_output (stdin (fst q)) /\
-    reduce_trans (fst q, snd q, f, invocation entry []) (fst q', snd q', f, []).
+    forall f, reduce_trans (at_code q f (invocation a []))
+                           (at_code q' f (v_to_e_list [num (wasm_bool fails)])).
 Proof.
   intros Hready Hlines.
-  destruct (uniq_own q 3 uniq_code void_type Hready eq_refl eq_refl) as [a [Ha Hfunc]].
-  assert (a = entry) as <-.
-  { destruct uniq_export as [i [Hi Hli]]. simpl in Hi.
-    destruct Hi as [Hi | [Hi | []]]; injection Hi; intros; subst; try discriminate.
-    change (N.of_nat (3 + 3)) with 6%N in Ha. congruence. }
+  destruct (uniq_own q 3 uniq_code Root.read_type Hready eq_refl eq_refl) as [a [Ha Hfunc]].
   destruct (mem_facts q Hready) as [mi [Hmi _]].
   assert (Hinv : invariant q [] None true).
   { split; [exact Hready |]. split; [| exact I].
     exists mi. split; [exact Hmi |]. intros i b [Hi | [_ Hi]]; destruct i; discriminate. }
   destruct (loop_runs (stdin (fst q)) [] None true q (num I32.zero) Hinv eq_refl Hlines)
     as [q' [f' [Hin' [Hout' Hrun]]]].
-  exists q'. split; [exact Hin' |]. split; [exact Hout' |].
-  apply (invoke_native q q' f a uniq_inst 2%N [i32_type; i32_type; i32_type; i32_type]
-           ([literal (-1); BI_local_set 2%N; literal 1; BI_local_set 3%N;
-             BI_block empty_block [BI_block empty_block [main_loop]; BI_unreachable]] ++ main_tail)
-           [] [] [] [num I32.zero; num I32.zero; num I32.zero; num I32.zero] [] f');
+  exists a, q'. split; [exact Ha |]. split; [exact Hin' |]. split; [exact Hout' |].
+  intro f.
+  apply (invoke_native q q' f a uniq_inst 0%N [i32_type; i32_type; i32_type; i32_type] run_body
+           [] [i32_type] [] [num I32.zero; num I32.zero; num I32.zero; num I32.zero]
+           [num (wasm_bool fails)] f');
     try reflexivity; [exact Hfunc |].
-  apply body_start. cbn [List.app]. unfold literal.
+  apply body_start. unfold run_body. cbn [List.app]. unfold literal.
   eapply rt_trans; [apply const_rule |].
   eapply rt_trans; [apply set_rule with (j := 2%N)
     (locs := [num I32.zero; num I32.zero; num (I32.repr (-1)); num I32.zero]);
@@ -1558,6 +1691,69 @@ Proof.
   exact Hrun.
 Qed.
 
+Lemma uniq_entry_at : lookup_N (inst_funcs uniq_inst) 7%N = Some entry.
+Proof.
+  destruct uniq_export as [i [Hi Hli]]. simpl in Hi.
+  destruct Hi as [Hi | [Hi | []]]; vm_compute in Hi; inversion Hi; subst; exact Hli.
+Qed.
+
+Lemma start_at start :
+  exported uniq_module uniq_inst "_start" start -> lookup_N (inst_funcs uniq_inst) 8%N = Some start.
+Proof.
+  intros [i [Hi Hli]]. simpl in Hi.
+  destruct Hi as [Hi | [Hi | []]]; vm_compute in Hi; inversion Hi; subst; exact Hli.
+Qed.
+
+Theorem uniq_dedups q f :
+  ready q -> Forall (fun line => List.length line < line_bound) (lines (stdin (fst q))) ->
+  exists q', stdin (fst q') = [] /\
+    stdout (fst q') = stdout (fst q) ++ uniq_output (stdin (fst q)) /\
+    reduce_trans (fst q, snd q, f, invocation entry []) (fst q', snd q', f, []).
+Proof.
+  intros Hready Hlines.
+  destruct (run_runs q Hready Hlines) as [r [q' [Hr [Hin' [Hout' Hrun]]]]].
+  destruct (uniq_own q 4 dedup_code void_type Hready eq_refl eq_refl) as [a [Ha Hfunc]].
+  assert (a = entry) as <-.
+  { pose proof uniq_entry_at as He. change (N.of_nat (3 + 4)) with 7%N in Ha. congruence. }
+  exists q'. split; [exact Hin' |]. split; [exact Hout' |].
+  apply (invoke_native q q' f a uniq_inst 4%N [] [BI_call 6%N; BI_drop] [] [] [] [] []
+           (Build_frame [] uniq_inst));
+    try reflexivity; [exact Hfunc |].
+  apply body_start.
+  eapply rt_trans.
+  { apply (call_rule q q' (Build_frame [] uniq_inst) [] 6%N r [] [num (wasm_bool fails)] [BI_drop]).
+    - exact Hr.
+    - exact (Hrun _). }
+  apply (local_step q' _ [] [num (wasm_bool fails)] [BI_drop] [] q' _ []).
+  apply r_simple, rs_drop.
+Qed.
+
+(* `_start` runs `run` and passes its status to the exit import. *)
+Lemma start_runs q start exit :
+  ready q -> Forall (fun line => List.length line < line_bound) (lines (stdin (fst q))) ->
+  lookup_N (inst_funcs uniq_inst) 2%N = Some exit ->
+  exported uniq_module uniq_inst "_start" start ->
+  exists mid,
+    stdout (fst mid) = stdout (fst q) ++ uniq_output (stdin (fst q)) /\
+    forall q' final,
+      RootContract.exit_end final ->
+      (forall f, reduce_trans (fst mid, snd mid, f,
+                               invocation exit [word (RootContract.command_status fails)])
+                              (fst q', snd q', f, final)) ->
+      forall f, reduce_trans (fst q, snd q, f, invocation start []) (fst q', snd q', f, final).
+Proof.
+  intros Hready Hlines Hexit Hstart.
+  destruct (run_runs q Hready Hlines) as [r [mid [Hr [_ [Hout Hrun]]]]].
+  destruct (uniq_own q 5 start_code void_type Hready eq_refl eq_refl) as [a [Ha Hfunc]].
+  assert (a = start) as <-.
+  { pose proof (start_at start Hstart) as He. change (N.of_nat (3 + 5)) with 8%N in Ha. congruence. }
+  exists mid. split; [exact Hout |].
+  intros q' final Hend Hcall f.
+  refine (Root.launch (fst q) (snd q) (fst mid) (snd mid) (fst q') (snd q') f uniq_inst a r exit
+            4%N 6%N 2%N (word (RootContract.command_status fails)) final Hfunc Hr Hexit _ Hend Hcall).
+  intro g. rewrite <- status_word. exact (Hrun g).
+Qed.
+
 End Execution.
 
 (** * Non-vacuity: a concrete store links both modules *)
@@ -1567,57 +1763,83 @@ Context {hfc : host_function_class} {memory : BlockUpdateMemory}.
 
 Definition uniq_inst0 :=
   Build_moduleinst (mod_types uniq_module)
-    [Root.witness_read; Root.witness_write; Root.witness_at 4; Root.witness_at 0;
-     Root.witness_at 1; Root.witness_at 2; Root.witness_at 3]
+    [Root.witness_read; Root.witness_write; Root.witness_exit; Root.witness_at 0;
+     Root.witness_at 1; Root.witness_at 2; Root.witness_at 3; Root.witness_at 4; Root.witness_at 5]
     [] [0%N] [] [] [] [].
 Definition store0 : store_record :=
   upd_s_mem (Root.witness_store_with
     [FC_func_native one_type uniq_inst0 emit_code;
      FC_func_native one_type uniq_inst0 flush_code;
      FC_func_native two_type uniq_inst0 end_line_code;
-     FC_func_native void_type uniq_inst0 uniq_code;
-     FC_func_native void_type uniq_inst0 (Build_module_func 2%N [] [])])
+     FC_func_native Root.read_type uniq_inst0 uniq_code;
+     FC_func_native void_type uniq_inst0 dedup_code;
+     FC_func_native void_type uniq_inst0 start_code])
     [Build_meminst (Build_limits 16%N None) (mem_make (16 * 65536)%N)].
+
+Lemma store0_root_linked :
+  linked store0 Root.root_module Root.witness_inst
+    (root_imports Root.witness_adapter_read Root.witness_adapter_write).
+Proof.
+  split; [reflexivity |]. split.
+  - exists Root.witness_imports, Root.witness_own. split; [exact Root.witness_split |]. split.
+    + eapply Forall2_impl; [| exact (Root.Forall2_and _ _ _ _
+        (Root.witness_import_types store0 _ eq_refl) Root.witness_import_bindings)].
+      intros import address [Htype [Hio _]]. split; [exact Htype |].
+      intros Hm. exact (Hio Hm).
+    + exact (Root.witness_own_funcs store0 _ eq_refl).
+  - constructor.
+Qed.
+
+(* uniq's imports are bound to root's read_byte, write_byte and exit. *)
+Lemma store0_uniq_linked (resolve : name -> name -> funcaddr -> Prop) :
+  resolve (byte_name "root") (byte_name "read_byte") Root.witness_read ->
+  resolve (byte_name "root") (byte_name "write_byte") Root.witness_write ->
+  resolve (byte_name "root") (byte_name "exit") Root.witness_exit ->
+  linked store0 uniq_module uniq_inst0 resolve.
+Proof.
+  intros Hr Hw He.
+  split; [reflexivity |]. split.
+  - exists [Root.witness_read; Root.witness_write; Root.witness_exit],
+      [Root.witness_at 0; Root.witness_at 1; Root.witness_at 2; Root.witness_at 3;
+       Root.witness_at 4; Root.witness_at 5]. split; [reflexivity |]. split.
+    + cbn [uniq_module mod_imports].
+      apply Forall2_cons; [split; [do 3 eexists; repeat split; reflexivity | exact Hr] |].
+      apply Forall2_cons; [split; [do 3 eexists; repeat split; reflexivity | exact Hw] |].
+      apply Forall2_cons; [split; [do 3 eexists; repeat split; reflexivity | exact He] |].
+      apply Forall2_nil.
+    + repeat (constructor; [eexists; split; reflexivity |]). constructor.
+  - constructor; [| constructor].
+    eexists. split; [reflexivity |].
+    unfold operations.mem_length. simpl. rewrite mem_make_length.
+    vm_compute. discriminate.
+Qed.
+
+Ltac names_differ :=
+  first [reflexivity | match goal with H : _ = _ |- _ => solve [vm_compute in H; discriminate H] end].
 
 Lemma artifacts_linkable : @linkable hfc memory Root.root_module uniq_module.
 Proof.
   exists store0, Root.witness_inst, uniq_inst0, Root.witness_adapter_read,
-    Root.witness_adapter_write, Root.witness_read, Root.witness_write, (Root.witness_at 3).
-  split; [| split; [| split; [| split]]].
-  - split; [reflexivity |]. split.
-    + exists Root.witness_imports, Root.witness_own. split; [exact Root.witness_split |]. split.
-      * eapply Forall2_impl; [| exact (Root.Forall2_and _ _ _ _
-          (Root.witness_import_types store0 _ eq_refl) Root.witness_import_bindings)].
-        intros import address [Htype [Hio _]]. split; [exact Htype |].
-        intros Hm. exact (Hio Hm).
-      * exact (Root.witness_own_funcs store0 _ eq_refl).
-    + constructor.
-  - split; [reflexivity |]. split.
-    + exists [Root.witness_read; Root.witness_write; Root.witness_at 4],
-        [Root.witness_at 0; Root.witness_at 1; Root.witness_at 2; Root.witness_at 3]. split; [reflexivity |]. split.
-      * cbn [uniq_module mod_imports].
-        repeat (apply Forall2_cons; [split | ]).
-        { exists 0%N, Root.read_type, (FC_func_native Root.read_type Root.witness_inst Root.read_code).
-          repeat split; reflexivity. }
-        { unfold uniq_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 1%N, Root.write_type, (FC_func_native Root.write_type Root.witness_inst Root.write_code).
-          repeat split; reflexivity. }
-        { unfold uniq_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        { exists 2%N, void_type, (FC_func_native void_type uniq_inst0 (Build_module_func 2%N [] [])).
-          repeat split; reflexivity. }
-        { unfold uniq_imports; intros Hm; try discriminate Hm;
-          split; intros Hn; first [reflexivity | discriminate Hn]. }
-        apply Forall2_nil.
-      * repeat (constructor; [eexists; split; reflexivity |]). constructor.
-    + constructor; [| constructor].
-      eexists. split; [reflexivity |].
-      unfold operations.mem_length. simpl. rewrite mem_make_length.
-      vm_compute. discriminate.
-  - exact (proj1 Root.witness_exports).
-  - exact (proj1 (proj2 Root.witness_exports)).
-  - exists 6%N. split; [left; reflexivity | reflexivity].
+    Root.witness_adapter_write, Root.witness_read, Root.witness_write, (Root.witness_at 4).
+  split; [exact store0_root_linked |]. split.
+  - apply store0_uniq_linked; unfold uniq_imports; intros; split; intros; names_differ.
+  - split; [exact (proj1 Root.witness_exports) |].
+    split; [exact (proj1 (proj2 Root.witness_exports)) |].
+    exists 7%N. split; [left; reflexivity | reflexivity].
+Qed.
+
+Lemma artifacts_exit_linkable : @exit_linkable hfc memory Root.root_module uniq_module.
+Proof.
+  exists store0, Root.witness_inst, uniq_inst0, Root.witness_adapter_read,
+    Root.witness_adapter_write, Root.witness_read, Root.witness_write, Root.witness_exit,
+    (Root.witness_at 5).
+  split; [exact store0_root_linked |]. split.
+  - apply store0_uniq_linked; unfold uniq_exit_imports, uniq_imports;
+      repeat split; intros; names_differ.
+  - split; [exact (proj1 Root.witness_exports) |].
+    split; [exact (proj1 (proj2 Root.witness_exports)) |].
+    split; [exact Root.witness_exit_export |].
+    exists 8%N. split; [right; left; reflexivity | reflexivity].
 Qed.
 
 End Store.
@@ -1636,7 +1858,62 @@ Proof.
     - exists ma. reflexivity.
     - inversion Hrest. }
   exact (uniq_dedups stdin stdout ready root_inst uniq_inst adapter_read adapter_write
-           root_read root_write entry ma Hhost Hlinked Hroot_r Hroot_w Huniq Hma q f Hready Hlines).
+           root_read root_write entry ma false (stdio_end_host _ _ _ _ _ _ Hhost)
+           Hlinked Hroot_r Hroot_w Huniq Hma q f Hready Hlines).
 Qed.
 
 Print Assumptions adjacent_accepted.
+
+(** * uniq.exit *)
+
+Lemma uniq_linked_weaken {hfc : host_function_class} {memory : BlockUpdateMemory}
+    s m inst (resolve resolve' : name -> name -> funcaddr -> Prop) :
+  (forall module_name import_name address,
+     resolve module_name import_name address -> resolve' module_name import_name address) ->
+  @linked hfc memory s m inst resolve -> @linked hfc memory s m inst resolve'.
+Proof.
+  intros Himp [Htypes [[imports [own [Hfuncs [Himports Hown]]]] Hmems]].
+  split; [exact Htypes |]. split; [| exact Hmems].
+  exists imports, own. split; [exact Hfuncs |]. split; [| exact Hown].
+  eapply Forall2_impl; [| exact Himports].
+  intros import address [Hdesc Hres]. split; [exact Hdesc | exact (Himp _ _ _ Hres)].
+Qed.
+
+Lemma uniq_exit_resolves {hfc : host_function_class} {memory : BlockUpdateMemory}
+    s inst root_read root_write root_exit :
+  @linked hfc memory s uniq_module inst (uniq_exit_imports root_read root_write root_exit) ->
+  lookup_N (inst_funcs inst) 2%N = Some root_exit.
+Proof.
+  intros [_ [[imports [own [Hfuncs [Himports _]]]] _]].
+  rewrite Hfuncs.
+  destruct (forall2_left _ _ _ 2 _ Himports eq_refl) as [a [Ha [_ Hres]]].
+  rewrite (proj2 Hres eq_refl eq_refl) in Ha.
+  apply (lookup_import _ _ 2). exact Ha.
+Qed.
+
+Theorem exit_status_accepted : UniqContract.exit_status root_bytes uniq_bytes.
+Proof.
+  exists Root.root_module, uniq_module.
+  split; [exact Root.root_decodes |]. split; [exact uniq_decodes |].
+  intros hfc memory runtime. split; [apply artifacts_exit_linkable |].
+  intros stdin stdout read_fails ready root_inst uniq_inst adapter_read adapter_write
+    root_read root_write root_exit entry Hhost Hlinked Hroot_r Hroot_w Hroot_e Hstart q Hready Hlines.
+  set (ready' := fun q0 : machine => ready q0 /\ read_fails (fst q0) = read_fails (fst q)).
+  assert (Hlinked' : forall q0, ready' q0 ->
+    linked (snd q0) Root.root_module root_inst (root_imports adapter_read adapter_write) /\
+    linked (snd q0) uniq_module uniq_inst (uniq_imports root_read root_write)).
+  { intros q0 [Hq0 _]. destruct (Hlinked q0 Hq0) as [Hroot Huniq]. split; [exact Hroot |].
+    eapply uniq_linked_weaken; [| exact Huniq]. intros ? ? ? H. exact (proj1 H). }
+  assert (exists ma, inst_mems uniq_inst = [ma]) as [ma Hma].
+  { destruct (proj2 (Hlinked q Hready)) as [_ [_ Hmems]]. simpl in Hmems.
+    destruct (inst_mems uniq_inst) as [| ma [| ? ?]];
+      inversion Hmems as [| ? ? ? ? _ Hrest]; subst.
+    - exists ma. reflexivity.
+    - inversion Hrest. }
+  exact (start_runs stdin stdout ready' root_inst uniq_inst adapter_read adapter_write
+           root_read root_write ma (read_fails (fst q)) (failing_end_host _ _ _ _ _ _ _ _ Hhost)
+           Hlinked' Hroot_r Hroot_w Hma q entry root_exit (conj Hready eq_refl) Hlines
+           (uniq_exit_resolves _ _ _ _ _ (proj2 (Hlinked q Hready))) Hstart).
+Qed.
+
+Print Assumptions exit_status_accepted.

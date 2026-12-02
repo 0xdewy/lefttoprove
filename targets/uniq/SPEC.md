@@ -31,7 +31,7 @@ uniq must remember the previous line, and lines can be far too long for locals. 
 
 A proof can't rely on these:
 
-- Imports other than `root.read_byte` and `root.write_byte`, such as `root_host.fail` for the error exit, are linked to functions of the declared type at otherwise unconstrained addresses, so `uniq` mustn't call them on the success path.
+- Imports other than `root.read_byte` and `root.write_byte`, such as `root.exit`, which `uniq` calls only after a write error, are linked to functions of the declared type at otherwise unconstrained addresses for this milestone, so `uniq` mustn't call them on the success path.
 - Tables and globals are arbitrary, and memory contents are arbitrary, as above.
 - The line bound is fixed at 2^20 bytes, not counting LF. A submission can't pick a smaller one. POSIX only requires `LINE_MAX`, at least 2048. The total input is unbounded.
 - Memory growth can fail in WasmCert's model, so a proof can't rely on `memory.grow`. Declare enough memory up front.
@@ -40,7 +40,7 @@ Reading and writing one byte per call through root makes every split of the inpu
 
 ## Second milestone: exit status through root (uniq.exit)
 
-uniq's `_start` writes its output and then ends through [root's `exit`](../root/SPEC.md). It reports a read error with status 1, as GNU uniq does. Today a read error traps and Wasmtime exits with 134. The milestone is proved when this theorem replays, with exactly this type:
+uniq's `_start` writes its output and then ends through [root's `exit`](../root/SPEC.md). It reports a read error with status 1, as GNU uniq does. Before this milestone, a read error trapped and Wasmtime exited with 134. The milestone is proved when this theorem replays, with exactly this type:
 
 ```coq
 Theorem exit_status_accepted : UniqContract.exit_status root_bytes uniq_bytes.
@@ -60,9 +60,8 @@ It requires `uniq.adjacent` and `root.exit`.
 
 ## Checked by fixtures, not by the theorem
 
-- The `_start` entry point that runs `uniq` as a command.
-- Until `uniq.exit` is proved, a read error traps (Wasmtime exits with 134). The [read-error fixture](fixtures.json) records the exit status 1 that `uniq.exit` requires.
-- Write errors. GNU uniq exits with 1. The current shim calls `root_host.fail`.
+- How the Preview 1 adapter's `exit` reaches the process status. Statuses 0 and 1 reach Wasmtime unchanged ([root's fixtures](../root/fixtures.json)).
+- Write errors. GNU uniq exits with 1, and uniq calls root's `exit` with 1.
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`.
 
 The output must match the pinned GNU reference on the [fixtures](https://lefttoprove.com/bundles/uniq.json).
