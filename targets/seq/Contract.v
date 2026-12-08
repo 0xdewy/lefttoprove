@@ -193,6 +193,7 @@ Definition seq_range (root_m seq_m : module) : Prop :=
       last < bound ->
       forall q, ready q ->
         exists mid,
+          ready mid /\
           stdin (fst mid) = stdin (fst q) /\
           stdout (fst mid) = stdout (fst q) ++ seq_output first last /\
           forall q' final,
