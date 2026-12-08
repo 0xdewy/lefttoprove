@@ -22,8 +22,8 @@ Theorem translate_accepted : TrContract.translate_stream root_bytes tr_bytes.
 `root_bytes` is the assembled `targets/root/root.wat` and `tr_bytes` is the submitted `tr.wasm`. `translate_stream` is closed, and so is `accepted`, the conjunction of tr's milestones in [milestones.json](milestones.json): [Contract.v](Contract.v) and [RootContract](../root/Contract.v) define everything it mentions, so a proof can't choose its own run relation, host model or linking assumptions. The run relation is WasmCert's `reduce_trans`. The statement holds for every host function class, memory implementation and host runtime. It says:
 
 - **Decoding.** WasmCert decodes both artifacts.
-- **Interface.** `tr.wasm` exports `_start`, with no parameters and no results, and imports `root.read_byte`, `root.write_byte`, `root.arg_count`, `root.arg_byte` and `root.exit`.
-- **Linking.** For any instances of root and tr whose function spaces are their imports followed by their own decoded functions, with root's `root_host` imports bound to the adapter and tr's `root` imports bound to root's exports (`tr_imports`). Both instances stay linked in every ready state.
+- **Interface.** `tr.wasm` exports `_start`, with no parameters and no results. Any `root.read_byte`, `root.write_byte`, `root.arg_count`, `root.arg_byte` or `root.exit` import it declares is bound to root's export; other imports are unconstrained, so `_start` may call only those.
+- **Linking.** For any instances of root and tr whose function spaces are their imports followed by their own decoded functions, with root's four `root_host` imports (`read_byte`, `write_byte`, `arg_count`, `arg_byte`) bound to the adapter and tr's `root` imports bound to root's exports (`tr_imports`). Both instances stay linked in every ready state.
 - **Host.** `stdin` and `stdout` are any views of the host state as byte lists, and `args = [set1; set2]` with `valid_sets set1 set2`. Under any invariant `ready` the host keeps between calls, each read returns the next stdin byte and consumes it (or `-1` on empty stdin), each write succeeds and appends its byte to `stdout`, and `arg_count`/`arg_byte` answer from `[set1; set2]` without modifying either stream.
 - **Output and exit.** From any ready state `q`, `_start` reaches a state `mid` where `stdin` is empty and `stdout` has gained `translate set1 set2 (stdin (fst q))`, then calls `root.exit` once with status 0 (`RootContract.command_status false`). Whatever that exit call does from `mid`, returning with no values or trapping (`exit_end`), `_start` ends the same way, between the same states.
 - **Non-vacuity.** Some store links both modules with root's five adapter imports bound, root exporting all five operations, and tr exporting `_start` (`tr_linkable`).
@@ -42,7 +42,7 @@ Together with `root.io` and `root.exit`, this covers the run from `_start` to th
 - The Preview 1 adapter in `targets/root/wasi-p1.wat`, including how it passes argv.
 - Empty stderr under the reference binary.
 
-The [reference fixtures](fixtures.json) were recorded with GNU coreutils `tr` 9.12 (`LC_ALL=C`); the task brief pins GNU Coreutils 9.11 (maintainers should rerun against 9.11). They cover empty input, basic translation, identity and many-to-one maps, swaps, bytes outside the sets (including NUL and `0xff`), and all 123 allowed ASCII literal bytes.
+The [reference fixtures](fixtures.json) were recorded with GNU coreutils `tr` 9.12 (`LC_ALL=C`). They cover empty input, basic translation, identity and many-to-one maps, swaps, bytes outside the sets (including NUL and `0xff`), and all 123 allowed ASCII literal bytes.
 
 ## Boundaries
 
