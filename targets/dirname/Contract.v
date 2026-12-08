@@ -197,6 +197,7 @@ Definition dirname_parent (root_m dirname_m : module) : Prop :=
     addressable [name] ->
     forall q, ready q ->
       exists mid,
+        ready mid /\
         stdin (fst mid) = stdin (fst q) /\
         stdout (fst mid) = stdout (fst q) ++ dirname_output name /\
         forall q' final,
