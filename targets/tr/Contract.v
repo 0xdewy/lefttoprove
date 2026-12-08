@@ -171,6 +171,7 @@ Definition tr_stdin (root_m tr_m : module) : Prop :=
     valid_sets set1 set2 ->
     forall q, ready q ->
       exists mid,
+        ready mid /\
         stdin (fst mid) = [] /\
         stdout (fst mid) = stdout (fst q) ++ translate set1 set2 (stdin (fst q)) /\
         forall q' final,
